@@ -1,0 +1,25 @@
+
+==================================================
+  openAveryOS kernel 0.1  (arch contract v1)
+  Copyright (c) 2026 牛宗瀚Avery  GPL-3.0-or-later
+==================================================
+Boot info  : 0x36d76289 (multiboot2)
+CPU vendor : AuthenticAMD
+CPU model  : QEMU Virtual CPU version 2.5+
+Paging     : CR0.PG=1 CR4.PAE=1 EFER.LME=1 CR3=106000
+Timer      : PIT 100 Hz, IRQ0 remapped to 0x20
+IRQ        : enabled
+Ticks      : 317 (timer alive)
+Sched      : 2 tasks, cooperative round-robin, quantum=1 tick
+[sched] task-A step 1/3  tick=318  cpu=0
+[sched] task-A step 2/3  tick=319  cpu=0
+[sched] task-A step 3/3  tick=320  cpu=0
+[sched] task-A finished
+[sched] task-B step 1/3  tick=321  cpu=0
+[sched] task-B step 2/3  tick=322  cpu=0
+[sched] task-B step 3/3  tick=323  cpu=0
+[sched] task-B finished
+Sched      : 6 context switches total
+[sched] all tasks done, back to kernel context
+[init] PID 1 (idle) entered, waiting for scheduler
+KERNEL OK: serial + paging + irq + sched verified
