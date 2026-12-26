@@ -1,0 +1,11 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=AI 接入向导
+Name[zh_CN]=AI 接入向导
+Comment=为 Avery AI 接入豆包、千问、DeepSeek 或本地大模型
+Exec=avery-ai-wizard
+Icon=applications-internet
+Terminal=false
+Categories=Settings;Utility;

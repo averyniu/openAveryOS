@@ -1,0 +1,58 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-desktop-guard —— 桌面兜底（壁纸 + 图标 + 桌面目录）
+#
+# 现象与根因：某些显卡/虚拟机（含 QEMU 标准 VGA）上 xfdesktop 的桌面窗口会做成
+# 1x1 或 10x10（或分辨率切换后不跟着变），于是"壁纸没有、图标没有，一开窗口还全黑"。
+#
+# v8 策略（双保险）：
+#   1) 壁纸不依赖 xfdesktop —— 直接把壁纸画进 X 根窗口（display -window root），
+#      xfdesktop 的窗口坏了/被杀，背景依旧是壁纸。
+#   2) 图标依赖 xfdesktop —— 常驻守护每 4 秒量一次它的桌面窗口尺寸，
+#      尺寸不对或进程不在就重启它，重启后立刻补一次根窗口壁纸。
+#   3) 顺手兜住桌面目录（中文环境 xdg-user-dirs 可能把 Desktop 改名成「桌面」）。
+if [ -z "$AVERY_GUARD_BG" ]; then
+  AVERY_GUARD_BG=1 setsid "$0" "$@" </dev/null >/dev/null 2>&1 &
+  exit 0
+fi
+export DISPLAY="${DISPLAY:-:0}"
+WALL=/usr/share/backgrounds/avery-wallpaper.png
+
+mkdir -p "$HOME/Desktop" 2>/dev/null
+if [ -d "$HOME/桌面" ]; then
+  cp -n "$HOME"/桌面/*.desktop "$HOME/Desktop/" 2>/dev/null
+fi
+command -v avery-trust-desktop >/dev/null 2>&1 && avery-trust-desktop >/dev/null 2>&1
+
+paintroot() {
+  [ -f "$WALL" ] || return 0
+  display -window root "$WALL" >/dev/null 2>&1
+  command -v xsetroot >/dev/null 2>&1 && xsetroot -solid "#151a2e" >/dev/null 2>&1
+  display -window root "$WALL" >/dev/null 2>&1
+}
+
+paintroot
+# 登录后分批收拾：分辨率稳定需要几十秒，每批"补壁纸 + 重启桌面进程"，后几批只兜底
+for d in 5 20 40 70 100 140; do
+  sleep 5
+  paintroot
+  if pgrep -x xfdesktop >/dev/null 2>&1; then
+    pkill -x xfdesktop >/dev/null 2>&1
+    sleep 1
+  fi
+  ( xfdesktop >/dev/null 2>&1 & )
+  sleep 2
+  paintroot
+done
+
+# 常驻看守：只在桌面进程真的不在了才拉起（不再用尺寸判断，避免误杀）
+while :; do
+  sleep 6
+  if ! pgrep -x xfdesktop >/dev/null 2>&1; then
+    ( xfdesktop >/dev/null 2>&1 & )
+    sleep 2
+    paintroot
+  fi
+done

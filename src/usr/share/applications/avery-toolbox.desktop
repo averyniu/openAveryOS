@@ -1,0 +1,13 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Name=工具箱
+Name[zh_CN]=工具箱
+Comment=按行业整理的常用工具：文档、教学、设计、开发、影音、公共事务、硬件、财务、安全、系统维护
+Exec=avery-toolbox
+Icon=/usr/share/icons/avery/avery-toolbox.png
+Terminal=false
+Categories=Utility;Office;Development;Graphics;AudioVideo;
+Keywords=toolbox;tools;行业;工具;

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+( avery-clean all 2>&1 ) | zenity --text-info --title="一键清理 · Avery OS" --width=620 --height=320

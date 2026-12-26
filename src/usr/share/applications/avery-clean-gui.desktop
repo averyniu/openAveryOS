@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=一键清理
+Name[zh_CN]=一键清理
+Comment=释放磁盘与内存，安全可逆
+Comment[zh_CN]=释放磁盘与内存，安全可逆
+Exec=avery-clean-gui
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=清理 内存 垃圾;

@@ -1,0 +1,16 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Name=Avery Smart Tidy
+Name[zh_CN]=智能整理
+GenericName=Smart file organizer
+GenericName[zh_CN]=智能文件整理
+Comment=Let AI sort a messy folder into subfolders (with preview)
+Comment[zh_CN]=让 AI 把乱糟糟的文件夹按用途归类，先预览再确认
+Exec=avery-organize
+Icon=system-file-manager
+Terminal=false
+Type=Application
+Categories=Utility;FileTools;
+Keywords=organize;tidy;sort;整理;归类

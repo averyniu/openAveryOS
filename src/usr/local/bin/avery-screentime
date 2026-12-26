@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# -*- coding: utf-8 -*-
+"""Avery 健康使用设备 —— 本机屏幕使用时长统计（纯本地，不上传）
+
+守护：每 30 秒采样一次鼠标位置与活动窗口；只要用户有操作就计入。
+查询：avery-screentime --today  /  --json  /  --week
+"""
+import json, os, subprocess, sys, time
+
+DATA = os.path.expanduser("~/.local/share/avery/screentime.json")
+TICK = 30
+IDLE_LIMIT = 600          # 连续 10 分钟没有任何输入就不再计时
+
+
+def sh(cmd):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except Exception:
+        return ""
+
+
+def load():
+    try:
+        with open(DATA, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save(d):
+    os.makedirs(os.path.dirname(DATA), exist_ok=True)
+    tmp = DATA + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, DATA)
+
+
+def stamp():
+    return time.strftime("%Y-%m-%d")
+
+
+def sample():
+    loc = sh("xdotool getmouselocation --shell 2>/dev/null")
+    win = sh("xdotool getactivewindow 2>/dev/null")
+    return loc + "|" + win
+
+
+def remind_check(d):
+    """连续使用超过阈值时提醒一次（每天只提醒一次）"""
+    cfg = {}
+    try:
+        with open(os.path.expanduser("~/.config/avery/health.json"), "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception:
+        return
+    if not cfg.get("remind"):
+        return
+    limit = int(cfg.get("limit", 120)) * 60
+    today = stamp()
+    if d.get(today, 0) >= limit and cfg.get("last_remind") != today:
+        sh("notify-send -i avery '健康使用提醒' '今天已经用了 %d 分钟，站起来活动一下。'"
+           % (d[today] // 60))
+        cfg["last_remind"] = today
+        try:
+            with open(os.path.expanduser("~/.config/avery/health.json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(cfg, f)
+        except Exception:
+            pass
+
+
+def daemon():
+    last = sample()
+    idle = 0
+    while True:
+        time.sleep(TICK)
+        cur = sample()
+        d = load()
+        today = stamp()
+        d.setdefault(today, 0)
+        if cur != last:
+            d[today] += TICK
+            last = cur
+            idle = 0
+        else:
+            idle += TICK
+            if idle < IDLE_LIMIT:
+                d[today] += TICK          # 看视频等无输入场景仍算使用中
+        # 只保留最近 60 天
+        for k in sorted(d)[:-60]:
+            d.pop(k, None)
+        save(d)
+        if int(time.time()) % 600 < TICK:
+            remind_check(d)
+
+
+def report(mode):
+    d = load()
+    if mode == "--json":
+        print(json.dumps(d, ensure_ascii=False))
+        return
+    if mode == "--week":
+        days = sorted(d)
+        for k in days[-7:]:
+            m = d[k] // 60
+            print("%s  %d 小时 %d 分" % (k, m // 60, m % 60))
+        return
+    s = d.get(stamp(), 0)
+    print("%d 分钟（%d 小时 %d 分）" % (s // 60, s // 3600, (s % 3600) // 60))
+
+
+if __name__ == "__main__":
+    if "--today" in sys.argv:
+        report("--today")
+    elif "--week" in sys.argv:
+        report("--week")
+    elif "--json" in sys.argv:
+        report("--json")
+    else:
+        daemon()

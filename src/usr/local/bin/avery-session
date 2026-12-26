@@ -1,0 +1,39 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Avery 会话环境（被 /etc/xdg/xfce4/xinitrc source，必须是 POSIX sh 语法）
+# 目的：保证 LANG 一定生效（中文界面）、中文输入法可用
+
+if [ -f "$HOME/.config/avery/ui.json" ]; then
+  if grep -q '"lang": "en"' "$HOME/.config/avery/ui.json" 2>/dev/null; then
+    export LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_MESSAGES=en_US.UTF-8
+  else
+    export LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh LC_MESSAGES=zh_CN.UTF-8
+  fi
+else
+  export LANG=zh_CN.UTF-8 LANGUAGE=zh_CN:zh LC_MESSAGES=zh_CN.UTF-8
+fi
+
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+export SDL_IM_MODULE=fcitx
+export GTK_THEME=Greybird
+
+# 提前拉起输入法，避免首个输入框抢不到焦点（老版本"API Key 打不进字"的根因）
+if command -v fcitx5 >/dev/null 2>&1; then
+  if ! pgrep -x fcitx5 >/dev/null 2>&1; then
+    (nohup fcitx5 -d >/dev/null 2>&1 &) || true
+  fi
+fi
+
+# 让 systemd/dbus 激活环境也拿到这些变量
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+  dbus-update-activation-environment --systemd LANG LANGUAGE LC_MESSAGES \
+      GTK_IM_MODULE QT_IM_MODULE XMODIFIERS SDL_IM_MODULE >/dev/null 2>&1 || true
+fi
+
+# 先把根窗口刷成品牌底色，避免 X 起来到壁纸加载之间出现纯黑（用户反馈的"黑屏"）
+if command -v xsetroot >/dev/null 2>&1; then
+  xsetroot -solid "#151a2e" 2>/dev/null || true
+fi

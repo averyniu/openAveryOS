@@ -1,0 +1,52 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-watchdog —— 桌面守夜人：窗口管理器/桌面/胶囊掉了就自动拉回来
+# 桌面部件崩溃是 X11 桌面最常见的一类"卡死"：没有 WM 就点不动窗口、没有 xfdesktop 就纯黑
+export DISPLAY="${DISPLAY:-:0}"
+WP=/usr/share/backgrounds/avery-wallpaper.png
+LOG="$HOME/.cache/avery-watchdog.log"
+mkdir -p "$HOME/.cache" 2>/dev/null
+
+say() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
+
+# 只记最近 200 行，别把磁盘写爆
+trim() { [ -f "$LOG" ] && tail -200 "$LOG" > "$LOG.t" && mv "$LOG.t" "$LOG"; }
+
+set_wall() {
+  [ -f "$WP" ] || return 0
+  for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
+    xfconf-query -c xfce4-desktop -p "$k" -s "$WP" >/dev/null 2>&1
+  done
+  pkill -USR1 -x xfdesktop >/dev/null 2>&1
+}
+
+while true; do
+  sleep 5
+
+  if ! pgrep -x xfwm4 >/dev/null 2>&1; then
+    say "xfwm4 不在，重启窗口管理器"
+    (xfwm4 --replace >/dev/null 2>&1 &) || true
+    sleep 2
+  fi
+
+  if ! pgrep -x xfdesktop >/dev/null 2>&1; then
+    say "xfdesktop 不在，重启桌面并重设壁纸"
+    (xfdesktop >/dev/null 2>&1 &) || true
+    sleep 2
+    set_wall
+  fi
+
+  if ! pgrep -f avery-dock.py >/dev/null 2>&1; then
+    say "capsule dock 不在，重启"
+    (nohup avery-dock >/dev/null 2>&1 &) || true
+  fi
+
+  if ! pgrep -f avery-launcher.py >/dev/null 2>&1; then
+    say "launcher 不在，重启"
+    (nohup avery-launcher >/dev/null 2>&1 &) || true
+  fi
+
+  trim
+done

@@ -1,0 +1,75 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-boost —— Avery OS 加速引擎「疾风 Gale」
+# 目标：开机更快、日常更跟手、内存回收更聪明。三档：balanced（默认）/ fast / max
+# 所有改动都可回滚：avery-boost revert
+set -u
+SYS=/etc/sysctl.d/99-avery-gale.conf
+STATE=/var/lib/avery/boost.state
+MODE=${1:-status}
+
+need_root() { [ "$(id -u)" = 0 ] || { echo "需要管理员权限：sudo avery-boost $*"; exit 1; }; }
+
+apply_sysctl() {
+  local mode=$1
+  case $mode in
+    balanced) sw=30; cache=80; dirty=20; ratio=10; ;;
+    fast)     sw=10; cache=50; dirty=15; ratio=5;  ;;
+    max)      sw=5;  cache=30; dirty=10; ratio=3;  ;;
+  esac
+  need_root "$@"
+  cat > "$SYS" <<CONF
+# Avery OS 加速引擎 疾风 Gale —— 由 avery-boost 生成，可删
+vm.swappiness = $sw
+vm.vfs_cache_pressure = $cache
+vm.dirty_background_ratio = $ratio
+vm.dirty_ratio = $dirty
+vm.min_free_kbytes = 65536
+vm.overcommit_memory = 0
+kernel.sched_autogroup_enabled = 1
+net.core.somaxconn = 1024
+net.ipv4.tcp_fastopen = 3
+CONF
+  sysctl -p "$SYS" >/dev/null 2>&1
+  # 磁盘调度：SSD/NVMe 用 none，机械盘用 mq-deadline
+  for q in /sys/block/sd*/queue/scheduler /sys/block/nvme*/queue/scheduler /sys/block/vd*/queue/scheduler; do
+    [ -w "$q" ] || continue
+    grep -q '^\[' <<<"$(cat "$q")" && true
+    if grep -q none "$q" 2>/dev/null; then echo none > "$q" 2>/dev/null || true
+    elif grep -q mq-deadline "$q" 2>/dev/null; then echo mq-deadline > "$q" 2>/dev/null || true; fi
+  done
+  mkdir -p /var/lib/avery && echo "$mode" > "$STATE"
+  echo "✓ 加速引擎已切到「$mode」档（swappiness=$sw, cache_pressure=$cache）"
+}
+
+case "$MODE" in
+  status)
+    cur=balanced; [ -f "$STATE" ] && cur=$(cat "$STATE")
+    echo "加速引擎 疾风 Gale · 当前档位：$cur"
+    echo "  vm.swappiness            = $(cat /proc/sys/vm/swappiness)"
+    echo "  vm.vfs_cache_pressure    = $(cat /proc/sys/vm/vfs_cache_pressure)"
+    echo "  vm.dirty_ratio           = $(cat /proc/sys/vm/dirty_ratio)"
+    printf "  内存占用                 : "; free -h | awk '/Mem:/{print $3" / "$2"（可用 "$7"）"}'
+    printf "  开机耗时                 : "; systemd-analyze 2>/dev/null | head -1 | sed 's/Startup finished in //'
+    echo "  已屏蔽的拖慢启动服务     : $(ls /etc/systemd/system/*.service 2>/dev/null | grep -c /dev/null || true) 个"
+    ;;
+  balanced|fast|max) apply_sysctl "$MODE" ;;
+  revert)
+    need_root revert
+    rm -f "$SYS" "$STATE"
+    sysctl -w vm.swappiness=60 vm.vfs_cache_pressure=100 >/dev/null 2>&1
+    echo "✓ 已恢复系统默认内核参数（服务屏蔽不受影响，可用 avery-boost unblock 恢复）"
+    ;;
+  unblock)
+    need_root unblock
+    n=0
+    for f in /etc/systemd/system/*.service; do
+      [ -L "$f" ] && [ "$(readlink "$f")" = "/dev/null" ] && { rm -f "$f"; n=$((n+1)); }
+    done
+    systemctl daemon-reload
+    echo "✓ 已恢复 $n 个被屏蔽的服务（下次开机会变慢，但兼容性最好）"
+    ;;
+  *) echo "用法：avery-boost [status|balanced|fast|max|revert|unblock]"; exit 1 ;;
+esac

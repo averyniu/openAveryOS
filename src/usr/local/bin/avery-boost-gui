@@ -1,0 +1,19 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# 加速引擎图形面板
+cur=$( [ -f /var/lib/avery/boost.state ] && cat /var/lib/avery/boost.state || echo balanced )
+info=$(avery-boost status 2>/dev/null)
+choice=$(zenity --list --radiolist --title="加速引擎 · 疾风 Gale" --width=700 --height=460 \
+  --text="<b>当前档位：$cur</b>\n\n$info" \
+  --column="选择" --column="档位" --column="说明" \
+  FALSE "balanced" "均衡（默认）：省电稳定，适合日常办公" \
+  FALSE "fast" "快速：内存回收更积极，开机与切换更快" \
+  FALSE "max" "极致：给老机器/虚拟机榨性能，散热风扇会更积极" \
+  FALSE "revert" "恢复系统默认内核参数" 2>/dev/null) || exit 0
+case "$choice" in
+  balanced|fast|max) pkexec sh -c "avery-boost $choice" 2>/dev/null || sudo -n avery-boost "$choice" ;;
+  revert) sudo -n avery-boost revert ;;
+esac
+zenity --info --title="加速引擎" --text="已执行：$choice\n\n$(avery-boost status 2>/dev/null)" --width=520

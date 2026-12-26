@@ -1,0 +1,39 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-clean —— 一键清理（系统缓存 / 内存 / 日志 / 缩略图 / 包缓存），完全本地，不联网
+set -u
+MODE=${1:-all}
+before=$(df -k / | awk 'NR==2{print $4}')
+
+mem_before=$(free -m | awk '/Mem:/{print $7}')
+sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null || true
+mem_after=$(free -m | awk '/Mem:/{print $7}')
+
+if [ "$MODE" = "mem" ]; then
+  echo "✓ 内存已整理：可用 ${mem_before}MB → ${mem_after}MB"
+  exit 0
+fi
+
+# 1) 用户缓存（保留配置文件）
+du -sh ~/.cache 2>/dev/null | awk '{print "  用户缓存 "$1}'
+rm -rf ~/.cache/thumbnails/* 2>/dev/null
+rm -rf ~/.cache/mozilla/firefox/*/cache2 2>/dev/null
+rm -rf ~/.cache/google-chrome/*/Cache 2>/dev/null
+rm -rf ~/.cache/mesa_shader_cache/* 2>/dev/null
+rm -rf ~/.cache/pip 2>/dev/null
+# 2) 临时文件
+rm -rf /tmp/* 2>/dev/null || sudo -n rm -rf /tmp/* 2>/dev/null
+# 3) 系统日志（只留最近 3 天）
+sudo -n journalctl --vacuum-time=3d >/dev/null 2>&1 || true
+sudo -n rm -rf /var/log/*.gz /var/log/*.1 2>/dev/null || true
+# 4) 包缓存
+sudo -n apt-get clean >/dev/null 2>&1 || true
+# 5) 回收站
+rm -rf ~/.local/share/Trash/files/* 2>/dev/null
+rm -rf ~/.local/share/Trash/info/* 2>/dev/null
+
+after=$(df -k / | awk 'NR==2{print $4}')
+freed=$(( (after - before) / 1024 ))
+echo "✓ 清理完成：释放磁盘 ${freed}MB，可用内存 ${mem_before}MB → ${mem_after}MB"

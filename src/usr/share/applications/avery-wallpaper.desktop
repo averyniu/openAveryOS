@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=壁纸与锁屏
+Name[zh_CN]=壁纸与锁屏
+Comment=桌面壁纸和锁屏壁纸分别设置
+Comment[zh_CN]=桌面壁纸和锁屏壁纸分别设置
+Exec=avery-wallpaper
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=壁纸 锁屏;

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Avery OS 首次进桌面的欢迎卡片
+if [ ! -f "$HOME/.avery-welcomed" ]; then
+  zenity --info --title="Avery OS 24.04" \
+    --text="欢迎使用 Avery OS 24.04  ·  默认中文
+
+底部是胶囊任务栏，不是传统横条：
+· 按 <b>Super</b> 或点胶囊左端九宫格 → 弹出启动器（应用 + 文件一起搜）
+· 点胶囊里的时钟 / 右键胶囊 → 电源菜单（任务管理器、设置、重启）
+· 窗口卡住：<b>Ctrl+Shift+Esc</b> 打开任务管理器，或在窗口按钮上右键「强制结束」
+
+常用键：Ctrl+Alt+T 终端 · Ctrl+Alt+S 快速搜索 · Ctrl+Alt+P 设置 · Ctrl+Alt+O 智能整理
+
+AI 助手默认关闭（不配置就是普通系统）：
+在「设置 → AI 助手」填接口地址 + Key + 模型，保存后胶囊会多出 AI 按钮。
+填好后可以让它整理文件夹、搜网页、开应用、执行命令（每条都会确认并留审计日志）。
+
+截图取证：终端输入 avfetch 看系统信息。" \
+    --width=680 --height=470 2>/dev/null || true
+  touch "$HOME/.avery-welcomed"
+fi

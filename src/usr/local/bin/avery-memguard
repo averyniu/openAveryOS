@@ -1,0 +1,20 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-memguard —— 内存自动管理：可用内存低于阈值时自动回收，绝不杀用户正在用的程序
+# 阈值：可用内存 < 8% 且低于 600MB 时回收页缓存；< 4% 时再回收 slab（dentries/inodes）
+THRESH_PCT=8
+while :; do
+  read -r total avail <<<"$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{print t, a}' /proc/meminfo)"
+  [ -n "${total:-}" ] || { sleep 30; continue; }
+  pct=$(( avail * 100 / total ))
+  if [ "$pct" -lt 4 ]; then
+    sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+    logger -t avery-memguard "可用内存 ${pct}% 极低，已回收 pagecache+dentries"
+  elif [ "$pct" -lt "$THRESH_PCT" ] && [ "$avail" -lt 614400 ]; then
+    sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null
+    logger -t avery-memguard "可用内存 ${pct}%（$((avail/1024))MB），已回收 pagecache"
+  fi
+  sleep 30
+done

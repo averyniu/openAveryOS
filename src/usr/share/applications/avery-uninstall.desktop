@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=卸载软件
+Name[zh_CN]=卸载软件
+Comment=图形化卸载自己装的软件
+Comment[zh_CN]=图形化卸载自己装的软件
+Exec=avery-uninstall
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=卸载;

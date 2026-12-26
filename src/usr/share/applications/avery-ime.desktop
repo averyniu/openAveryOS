@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=输入法与词库
+Name[zh_CN]=输入法与词库
+Comment=候选词、模糊音、行业词库导入
+Comment[zh_CN]=候选词、模糊音、行业词库导入
+Exec=avery-ime
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=输入法 词库;

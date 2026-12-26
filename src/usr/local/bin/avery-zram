@@ -1,0 +1,16 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-zram —— 用内存当交换分区（zram），8G 内存的机器相当于多出 2~4G，且比磁盘 swap 快一个量级
+set -u
+SZ_MB=${1:-2048}
+modprobe zram num_devices=1 2>/dev/null || exit 0
+DEV=/dev/zram0
+[ -e "$DEV" ] || exit 0
+if ! swapon --show=NAME 2>/dev/null | grep -q zram0; then
+  echo "$((SZ_MB * 1024 * 1024))" > /sys/block/zram0/disksize 2>/dev/null || exit 0
+  echo zstd > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+  mkswap "$DEV" >/dev/null 2>&1
+  swapon -p 100 "$DEV" >/dev/null 2>&1 && logger -t avery-zram "zram 已启用 ${SZ_MB}MB"
+fi

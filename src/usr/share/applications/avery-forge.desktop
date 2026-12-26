@@ -1,0 +1,12 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=应用工坊
+Name[zh_CN]=应用工坊
+Comment=用一句话让 AI 生成你的专属软件
+Exec=avery-forge
+Icon=applications-development
+Terminal=false
+Categories=Development;Utility;
+Keywords=AI;生成;软件;应用;

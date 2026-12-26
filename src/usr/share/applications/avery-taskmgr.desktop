@@ -1,0 +1,16 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Name=Avery Task Manager
+Name[zh_CN]=任务管理器
+GenericName=Task Manager
+GenericName[zh_CN]=任务管理器
+Comment=See CPU/memory usage and force-quit frozen apps
+Comment[zh_CN]=查看进程占用，强制结束卡死的程序
+Exec=avery-taskmgr
+Icon=utilities-system-monitor
+Terminal=false
+Type=Application
+Categories=System;Utility;
+Keywords=task;process;kill;任务;进程;结束

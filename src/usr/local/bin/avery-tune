@@ -1,0 +1,162 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Avery 会话调优：登录后统一落一次配置（主题/字体/关闭合成/快捷键/壁纸/任务栏）
+export DISPLAY="${DISPLAY:-:0}"
+export LANG="${LANG:-zh_CN.UTF-8}"
+sleep 1
+
+x() { xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4" >/dev/null 2>&1; }
+
+# ---- 外观：Papirus 图标 + Noto 中文字体
+x xsettings /Net/IconThemeName string Papirus
+x xsettings /Net/ThemeName string Greybird
+x xsettings /Gtk/FontName string "Noto Sans CJK SC 10"
+x xsettings /Gtk/MonospaceFontName string "Noto Sans Mono CJK SC 10"
+x xsettings /Xft/Antialias int 1
+x xsettings /Xft/Hinting int 1
+
+# ---- 性能：默认关闭合成与动画（虚拟机里明显更顺）
+x xfwm4 /general/use_compositing bool false
+x xfwm4 /general/box_move bool false
+x xfwm4 /general/box_resize bool false
+x xfwm4 /general/snap_to_border bool false
+x xfwm4 /general/snap_to_windows bool false
+x xfwm4 /general/cycle_preview bool false
+x xfwm4 /general/scroll_workspaces bool false
+x xfwm4 /general/theme string Greybird
+x xfwm4 /general/button_layout string "|HMC"
+# 给底部胶囊留出空间，最大化窗口不会被盖住
+x xfwm4 /general/margin_bottom int 92
+x xfwm4 /general/margin_left int 0
+x xfwm4 /general/margin_right int 0
+x xfwm4 /general/margin_top int 0
+
+# ---- 工作空间：4 个虚拟桌面（Ctrl+Alt+左右切换，Ctrl+Alt+1..4 直达）
+x xfwm4 /general/workspace_count int 4
+x xfwm4 /general/workspace_names string_array 主工作区 工作区二 工作区三 工作区四
+
+# ---- 桌面图标
+x xfce4-desktop /desktop-icons/file-icons/show-filesystem bool false
+x xfce4-desktop /desktop-icons/file-icons/show-home bool false
+x xfce4-desktop /desktop-icons/file-icons/show-trash bool false
+x xfce4-desktop /desktop-icons/file-icons/show-removable bool false
+x xfce4-desktop /desktop-icons/file-icons/show-network-removables bool false
+pkill -USR1 -x xfdesktop >/dev/null 2>&1 || true
+
+# ---- 壁纸：枚举所有显示器/工作区（不同环境显示器名不一样，写死 monitor0 会不生效）
+WP=/usr/share/backgrounds/avery-wallpaper.png
+if [ -f "$WP" ]; then
+  for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
+    xfconf-query -c xfce4-desktop -p "$k" -s "$WP" >/dev/null 2>&1
+  done
+  for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'image-style$'); do
+    xfconf-query -c xfce4-desktop -p "$k" -s 5 >/dev/null 2>&1
+  done
+fi
+
+# ---- 快捷键（Super 启动器 / AI / 任务管理器 / 终端 / 搜索 / 设置）
+SHORTCUTS="
+/commands/custom/<Super>|avery-launcher --toggle
+/commands/custom/<Super>d|avery-launcher --toggle
+/commands/custom/<Super>space|avery-launcher --toggle
+/commands/custom/<Primary><Alt>a|avery-ai --quick
+/commands/custom/<Primary><Shift>Escape|avery-taskmgr
+/commands/custom/<Primary><Alt>t|xfce4-terminal
+/commands/custom/<Primary><Alt>s|avery-search
+/commands/custom/<Primary><Alt>p|avery-settings
+/commands/custom/<Primary><Alt>Delete|xfce4-session-logout
+/commands/custom/<Primary><Alt>o|avery-organize
+/commands/custom/<Primary><Alt>Left|avery-ws prev
+/commands/custom/<Primary><Alt>Right|avery-ws next
+/commands/custom/<Primary><Alt>1|avery-ws 1
+/commands/custom/<Primary><Alt>2|avery-ws 2
+/commands/custom/<Primary><Alt>3|avery-ws 3
+/commands/custom/<Primary><Alt>4|avery-ws 4
+"
+echo "$SHORTCUTS" | while IFS='|' read -r k v; do
+  [ -z "$k" ] && continue
+  xfconf-query -c xfce4-keyboard-shortcuts -p "$k" -n -t string -s "$v" >/dev/null 2>&1
+done
+xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/<Super>" -r -R >/dev/null 2>&1 || true
+xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/<Super>d" -r -R >/dev/null 2>&1 || true
+
+# ---- 菜单里给开源软件补中文功能标注
+/usr/local/bin/avery-menu-labels >/dev/null 2>&1 || true
+
+# ---- 任务栏：没在跑就拉起来
+if ! pgrep -f avery-dock.py >/dev/null 2>&1; then
+  (nohup avery-dock >/dev/null 2>&1 &) || true
+fi
+if ! pgrep -f avery-launcher.py >/dev/null 2>&1; then
+  (nohup avery-launcher >/dev/null 2>&1 &) || true
+fi
+
+# ---- 文件索引：没建就后台建一份（快速搜索依赖它）
+if [ ! -s /run/avery/index.txt ]; then
+  (nohup /usr/local/bin/avery-index >/dev/null 2>&1 &) || true
+fi
+
+# ---- 时钟与时区：确保时间同步服务在跑
+systemctl is-active --quiet systemd-timesyncd || systemctl start systemd-timesyncd >/dev/null 2>&1 || true
+
+# 分辨率与根窗口底色（先给品牌色，避免壁纸加载前的纯黑）
+if command -v xrandr >/dev/null 2>&1; then
+  xrandr --auto >/dev/null 2>&1 || true
+  for out in $(xrandr | awk '/ connected/{print $1}'); do
+    xrandr --output "$out" --primary >/dev/null 2>&1 || true
+  done
+fi
+command -v xsetroot >/dev/null 2>&1 && xsetroot -solid "#151a2e" >/dev/null 2>&1 || true
+# 屏幕自适应：按实际分辨率调 DPI / 缩放
+/usr/local/bin/avery-dpi >/dev/null 2>&1 || true
+
+# 壁纸：xfdesktop 的属性键可能比 tune 晚出现，重试几次直到真正写进去
+wall_retry() {
+  i=0
+  while [ $i -lt 12 ]; do
+    keys=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep 'last-image')
+    if [ -n "$keys" ]; then
+      for k in $keys; do
+        xfconf-query -c xfce4-desktop -p "$k" -s /usr/share/backgrounds/avery-wallpaper.png 2>/dev/null || true
+      done
+      xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -s false 2>/dev/null || true
+      pkill -USR1 xfdesktop 2>/dev/null || true
+      return 0
+    fi
+    sleep 1; i=$((i+1))
+  done
+  return 1
+}
+wall_retry || true
+
+# ---- 桌面图标：此电脑 / 文件系统（缺失时自动补，隐藏用改名 .hidden 实现）
+mkdir -p "$HOME/Desktop"
+make_icon() {
+  f="$HOME/Desktop/$1.desktop"; shift
+  if [ ! -f "$f" ] && [ ! -f "$f.hidden" ]; then
+    printf '[Desktop Entry]\n%s\n' "$@" > "$f"
+    chmod 755 "$f"
+    gio set "$f" metadata::trusted true 2>/dev/null || true
+  fi
+}
+make_icon "此电脑" "Type=Application" "Name=此电脑" "Comment=分区、设备与规格总览" \
+  "Exec=avery-computer" "Icon=/usr/share/icons/avery/avery-computer.png" "Terminal=false"
+make_icon "文件系统" "Type=Application" "Name=文件系统" "Comment=浏览整个文件系统" \
+  "Exec=thunar /" "Icon=/usr/share/icons/avery/avery-files.png" "Terminal=false"
+make_icon "回收站" "Type=Application" "Name=回收站" "Comment=已删除的文件" \
+  "Exec=thunar trash:/" "Icon=/usr/share/icons/avery/avery-trash.png" "Terminal=false"
+for f in "$HOME/Desktop"/*.desktop; do [ -e "$f" ] && chmod 755 "$f"; done
+
+# ---- 通知守护 + 电源管理
+
+if ! pgrep -x xfce4-notifyd >/dev/null 2>&1; then
+  (nohup xfce4-notifyd >/dev/null 2>&1 &) || true
+fi
+if ! pgrep -f xfce4-power-manager >/dev/null 2>&1; then
+  (nohup xfce4-power-manager --daemon >/dev/null 2>&1 &) || true
+fi
+
+# ---- 时间：只显示 时:分，日期在后面（胶囊自己负责渲染），这里保证 NTP 校时
+sudo -n /usr/local/bin/avery-root set-ntp >/dev/null 2>&1 || sudo -n timedatectl set-ntp true >/dev/null 2>&1 || true

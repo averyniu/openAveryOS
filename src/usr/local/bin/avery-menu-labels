@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# -*- coding: utf-8 -*-
+"""把系统菜单里的纯英文应用名补成「英文（标准功能）」，例如 Blender（3D 设计）。
+
+只处理用户级副本（~/.local/share/applications），不改系统原始 .desktop，
+所以不会影响升级，也不会因为某个应用缺失而报错。用户手动改过名字的会保留。
+"""
+import os, glob, configparser, re
+
+DST = os.path.expanduser("~/.local/share/applications")
+
+# 英文名 / desktop 文件名（小写）  →  标准中文功能
+LABELS = {
+    "blender": "3D 建模与渲染",
+    "gimp": "图像编辑",
+    "inkscape": "矢量绘图",
+    "krita": "数字绘画",
+    "libreoffice-writer": "文字处理",
+    "libreoffice-calc": "电子表格",
+    "libreoffice-impress": "演示文稿",
+    "libreoffice-draw": "绘图",
+    "libreoffice-base": "数据库",
+    "vlc": "媒体播放器",
+    "audacity": "音频编辑",
+    "ardour": "数字音频工作站",
+    "obs": "录屏与直播",
+    "shotcut": "视频剪辑",
+    "kdenlive": "视频剪辑",
+    "handbrake": "视频转码",
+    "ffmpeg": "音视频转换（命令行）",
+    "firefox": "网页浏览器",
+    "thunderbird": "邮件客户端",
+    "transmission": "BT 下载",
+    "qbit": "BT 下载",
+    "geany": "代码编辑器",
+    "code": "代码编辑器",
+    "mousepad": "文本编辑器",
+    "gedit": "文本编辑器",
+    "evince": "PDF / 文档查看",
+    "okular": "PDF / 文档查看",
+    "ristretto": "图片查看器",
+    "eog": "图片查看器",
+    "file-roller": "压缩包管理",
+    "ark": "压缩包管理",
+    "gparted": "磁盘分区",
+    "gnome-disks": "磁盘工具",
+    "synaptic": "软件包管理",
+    "gnome-software": "应用商店",
+    "xfce4-taskmanager": "任务管理器",
+    "gnome-system-monitor": "系统监视器",
+    "xfce4-terminal": "终端",
+    "thunar": "文件管理器",
+    "nautilus": "文件管理器",
+    "baobab": "磁盘占用分析",
+    "wine": "Windows 程序兼容层",
+    "cheese": "摄像头",
+    "simple-scan": "扫描仪",
+    "gnome-calculator": "计算器",
+    "galculator": "计算器",
+    "xfce4-settings": "系统设置",
+    "inkscape-cli": "矢量绘图",
+    "imagemagick": "图像批处理",
+    "python3": "Python 解释器",
+    "idle3": "Python 编辑器",
+    "htop": "进程监视",
+    "neofetch": "系统信息",
+    "gparted-pkexec": "磁盘分区",
+    "blueman-manager": "蓝牙管理",
+    "nm-connection-editor": "网络连接设置",
+    "xfce4-power-manager": "电源管理",
+    "xfce4-screenshooter": "截图",
+    "flameshot": "截图标注",
+    "drawing": "简易绘图",
+    "pitivi": "视频剪辑",
+    "brasero": "光盘刻录",
+    "usb-creator": "启动盘制作",
+    "fonts": "字体管理",
+    "timeshift": "系统快照备份",
+    "gufw": "防火墙设置",
+    "clamtk": "病毒扫描",
+}
+
+FUNC_ZH = re.compile(r"[（(].*[)）]\s*$")
+
+
+def chinese_descriptor(desktop_name, name, generic, comment):
+    key = os.path.basename(desktop_name).lower()
+    for k, v in LABELS.items():
+        if k.replace("-", "") in key.replace("-", "").replace(".desktop", ""):
+            return v
+    # 没有词典：退回 GenericName / Comment 的中文翻译
+    for cand in (generic, comment):
+        if cand and re.search(r"[\u4e00-\u9fff]", cand):
+            cand = re.sub(r"\s*\(.*?\)", "", cand).strip()
+            if cand and len(cand) <= 12:
+                return cand
+    return None
+
+
+def patch(path):
+    try:
+        txt = open(path, encoding="utf-8", errors="ignore").read()
+    except Exception:
+        return False
+    m = re.search(r"^Name=(.*)$", txt, re.M)
+    if not m:
+        return False
+    name = m.group(1).strip()
+    if not name or re.search(r"[\u4e00-\u9fff]", name) or FUNC_ZH.search(name):
+        return False       # 已经是中文名或已带括号说明
+    g = re.search(r"^GenericName\[zh_CN\]=(.*)$", txt, re.M) or \
+        re.search(r"^GenericName=(.*)$", txt, re.M)
+    c = re.search(r"^Comment\[zh_CN\]=(.*)$", txt, re.M) or \
+        re.search(r"^Comment=(.*)$", txt, re.M)
+    desc = chinese_descriptor(path, name, g.group(1) if g else "", c.group(1) if c else "")
+    if not desc:
+        return False
+    new = "%s（%s）" % (name, desc)
+    txt = re.sub(r"^Name=.*$", "Name=" + new, txt, count=1, flags=re.M)
+    txt = re.sub(r"^Name\[zh_CN\]=.*$", "Name[zh_CN]=" + new, txt, count=1, flags=re.M)
+    if "Name[zh_CN]" not in txt:
+        txt = txt.replace("Name=" + new, "Name=" + new + "\nName[zh_CN]=" + new, 1)
+    try:
+        os.makedirs(DST, exist_ok=True)
+        out = os.path.join(DST, os.path.basename(path))
+        with open(out, "w", encoding="utf-8") as f:
+            f.write(txt)
+        os.chmod(out, 0o644)
+        return True
+    except Exception:
+        return False
+
+
+def main():
+    changed = 0
+    for p in glob.glob("/usr/share/applications/*.desktop"):
+        if patch(p):
+            changed += 1
+    print("已标注 %d 个应用" % changed)
+
+
+if __name__ == "__main__":
+    main()

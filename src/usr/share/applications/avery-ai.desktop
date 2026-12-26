@@ -1,0 +1,16 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Name=Avery AI
+Name[zh_CN]=Avery AI 助手
+GenericName=AI assistant
+GenericName[zh_CN]=AI 助手
+Comment=Chat, web search, deep think, operate the computer
+Comment[zh_CN]=对话、联网搜索、深度思考、辅助操作电脑
+Exec=avery-ai
+Icon=avery
+Terminal=false
+Type=Application
+Categories=Utility;
+Keywords=ai;chat;assistant;AI;助手;对话

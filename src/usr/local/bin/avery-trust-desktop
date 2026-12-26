@@ -1,0 +1,20 @@
+#!/bin/sh
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Avery：让桌面快捷方式开箱即用（不需要用户再点“信任”）
+[ -d "$HOME/Desktop" ] || exit 0
+changed=0
+for f in "$HOME"/Desktop/*.desktop; do
+    [ -f "$f" ] || continue
+    chmod +x "$f" 2>/dev/null
+    gio set "$f" metadata::trusted true 2>/dev/null || true
+    sum=$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)
+    [ -n "$sum" ] && gio set "$f" metadata::xfce-exe-checksum "$sum" 2>/dev/null || true
+    changed=1
+done
+# 让桌面重新读取一次，避免图标缓存里还是“未信任”状态
+if [ "$changed" = "1" ] && pgrep -x xfdesktop >/dev/null 2>&1; then
+    xfdesktop --reload >/dev/null 2>&1 || true
+fi
+exit 0

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-ws —— 工作空间切换（next / prev / 1-4 / list）
+export DISPLAY="${DISPLAY:-:0}"
+cur=$(xdotool get_desktop 2>/dev/null || echo 0)
+n=$(xdotool get_num_desktops 2>/dev/null || echo 4)
+case "$1" in
+  next) cur=$(( (cur + 1) % n )) ;;
+  prev) cur=$(( (cur - 1 + n) % n )) ;;
+  [0-9]) cur=$(( $1 - 1 )) ;;
+  list) echo "$cur/$n"; exit 0 ;;
+  *) echo "用法: avery-ws next|prev|1-4|list"; exit 1 ;;
+esac
+xdotool set_desktop "$cur" 2>/dev/null || wmctrl -s "$cur" 2>/dev/null || true
+notify-send -t 800 -i avery-dock "工作空间" "已切换到 工作区 $((cur+1))" 2>/dev/null || true
+exit 0

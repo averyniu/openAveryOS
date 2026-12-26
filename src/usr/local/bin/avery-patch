@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# -*- coding: utf-8 -*-
+"""avery-patch —— Avery OS 增量补丁工具（不重装系统即可升级）
+
+补丁包 = tar.gz，内部结构：
+  manifest.json        元信息 + 每个文件的 sha256
+  payload/<绝对路径>    要写入系统的文件（payload/opt/avery/x.py -> /opt/avery/x.py）
+  pre.sh / post.sh     可选钩子（root 执行，如 update-initramfs、刷新图标缓存）
+
+用法：
+  avery-patch info  包.avgpatch          看包里有什么、改哪些文件
+  sudo avery-patch apply 包.avgpatch     校验 → 备份 → 安装 → 跑钩子
+  avery-patch list                      看装过哪些补丁
+  sudo avery-patch rollback last        回到装补丁之前（也可写补丁 id）
+  avery-patch pack 目录/                把一棵目录树打成补丁包（自动算 sha256）
+     选项：--id --version --notes --post "命令1;命令2"
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+STATE = "/var/lib/avery/patches"
+VERSION_FILE = "/etc/avery/version"
+HOOK_TIMEOUT = 1800
+
+
+def die(msg, code=1):
+    sys.stderr.write("✗ %s\n" % msg)
+    sys.exit(code)
+
+
+def ok(msg):
+    print("✓ %s" % msg)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def read_version():
+    try:
+        with open(VERSION_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown"
+
+
+def is_root():
+    return os.geteuid() == 0
+
+
+def load_pkg(path):
+    if not os.path.isfile(path):
+        die("找不到补丁包：%s" % path)
+    tmp = tempfile.mkdtemp(prefix="averypatch-")
+    try:
+        with tarfile.open(path, "r:gz") as tf:
+            for m in tf.getmembers():
+                name = m.name.lstrip("./")
+                if name.startswith("/") or ".." in name.split("/"):
+                    die("补丁包含非法路径：%s" % m.name)
+            tf.extractall(tmp)
+    except tarfile.TarError as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        die("补丁包损坏：%s" % e)
+    mf = os.path.join(tmp, "manifest.json")
+    if not os.path.isfile(mf):
+        shutil.rmtree(tmp, ignore_errors=True)
+        die("补丁包里没有 manifest.json")
+    with open(mf, encoding="utf-8") as f:
+        manifest = json.load(f)
+    return tmp, manifest
+
+
+def verify_payload(tmp, manifest):
+    bad = []
+    for item in manifest.get("files", []):
+        src = os.path.join(tmp, "payload", item["path"].lstrip("/"))
+        if not os.path.isfile(src):
+            bad.append((item["path"], "缺失"))
+            continue
+        if sha256(src) != item.get("sha256"):
+            bad.append((item["path"], "校验不一致"))
+    if bad:
+        for p, why in bad:
+            sys.stderr.write("  ✗ %s  %s\n" % (p, why))
+        die("补丁包校验失败，已中止（系统未被修改）")
+
+
+def cmd_info(args):
+    tmp, m = load_pkg(args.package)
+    print("补丁 ID   : %s" % m.get("id", "?"))
+    print("适用版本  : %s" % m.get("version", "?"))
+    print("说明      : %s" % (m.get("notes") or "-"))
+    if m.get("created"):
+        print("打包时间  : %s" % m["created"])
+    print("当前系统  : %s" % read_version())
+    print("文件数量  : %d" % len(m.get("files", [])))
+    for item in m.get("files", [])[:60]:
+        exist = "覆盖" if os.path.exists(item["path"]) else "新增"
+        print("  %-6s %s" % (exist, item["path"]))
+    if len(m.get("files", [])) > 60:
+        print("  …… 其余 %d 个" % (len(m["files"]) - 60))
+    if m.get("hooks", {}).get("post"):
+        print("装后钩子  : %s" % "; ".join(m["hooks"]["post"]))
+    try:
+        verify_payload(tmp, m)
+        ok("包完整性校验通过")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_hooks(cmds, tag):
+    for c in cmds or []:
+        print("  · %s" % c)
+        r = subprocess.run(["/bin/bash", "-lc", c], timeout=HOOK_TIMEOUT)
+        if r.returncode != 0:
+            die("%s 钩子失败（退出码 %d）：%s" % (tag, r.returncode, c))
+
+
+def cmd_apply(args):
+    if not is_root():
+        die("请用 sudo 运行：sudo avery-patch apply %s" % args.package)
+    tmp, m = load_pkg(args.package)
+    pid = m.get("id") or time.strftime("%Y%m%d-%H%M%S")
+    verify_payload(tmp, m)
+
+    store = os.path.join(STATE, pid)
+    if os.path.isdir(store) and not args.force:
+        shutil.rmtree(tmp, ignore_errors=True)
+        die("补丁 %s 已经装过（要重装加 --force）" % pid)
+    backup = os.path.join(store, "backup")
+    os.makedirs(backup, exist_ok=True)
+
+    record = {"id": pid, "version": m.get("version"), "notes": m.get("notes"),
+              "applied": time.strftime("%Y-%m-%d %H:%M:%S"), "files": []}
+
+    run_hooks(m.get("hooks", {}).get("pre"), "装前")
+
+    for item in m["files"]:
+        dst = item["path"]
+        src = os.path.join(tmp, "payload", dst.lstrip("/"))
+        rec = {"path": dst, "existed": os.path.exists(dst)}
+        if rec["existed"]:
+            bak = os.path.join(backup, dst.lstrip("/"))
+            os.makedirs(os.path.dirname(bak), exist_ok=True)
+            shutil.copy2(dst, bak)
+            rec["backup"] = bak
+            rec["old_sha256"] = sha256(bak)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+        mode = item.get("mode")
+        if mode:
+            os.chmod(dst, int(mode, 8))
+        rec["new_sha256"] = sha256(dst)
+        record["files"].append(rec)
+        print("  → %s" % dst)
+
+    with open(os.path.join(store, "record.json"), "w", encoding="utf-8") as f:
+        json.dump(record, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(STATE, "last"), "w") as f:
+        f.write(pid)
+
+    if m.get("version"):
+        os.makedirs(os.path.dirname(VERSION_FILE), exist_ok=True)
+        with open(VERSION_FILE, "w") as f:
+            f.write(m["version"].strip() + "\n")
+
+    run_hooks(m.get("hooks", {}).get("post"), "装后")
+    shutil.rmtree(tmp, ignore_errors=True)
+    ok("补丁 %s 安装完成（原文件已备份到 %s）" % (pid, backup))
+    ok("如需撤回：sudo avery-patch rollback %s" % pid)
+
+
+def cmd_list(args):
+    if not os.path.isdir(STATE):
+        print("还没有安装过补丁。当前系统版本：%s" % read_version())
+        return
+    ids = sorted(d for d in os.listdir(STATE)
+                 if os.path.isfile(os.path.join(STATE, d, "record.json")))
+    if not ids:
+        print("还没有安装过补丁。当前系统版本：%s" % read_version())
+        return
+    print("当前系统版本：%s" % read_version())
+    for pid in ids:
+        with open(os.path.join(STATE, pid, "record.json"), encoding="utf-8") as f:
+            r = json.load(f)
+        print("%-18s %s  文件 %d 个  %s" %
+              (pid, r.get("applied", ""), len(r.get("files", [])), r.get("notes") or ""))
+
+
+def cmd_rollback(args):
+    if not is_root():
+        die("请用 sudo 运行")
+    pid = args.patch
+    if pid in ("last", "上次"):
+        try:
+            with open(os.path.join(STATE, "last")) as f:
+                pid = f.read().strip()
+        except OSError:
+            die("没有可回滚的补丁")
+    store = os.path.join(STATE, pid)
+    rec_path = os.path.join(store, "record.json")
+    if not os.path.isfile(rec_path):
+        die("找不到补丁记录：%s" % pid)
+    with open(rec_path, encoding="utf-8") as f:
+        r = json.load(f)
+    for item in r.get("files", []):
+        dst = item["path"]
+        if item.get("existed") and item.get("backup"):
+            shutil.copy2(item["backup"], dst)
+            print("  ← 还原 %s" % dst)
+        elif os.path.exists(dst):
+            os.remove(dst)
+            print("  ← 删除 %s（补丁新增的文件）" % dst)
+    shutil.rmtree(store, ignore_errors=True)
+    ok("已回滚补丁 %s" % pid)
+
+
+def cmd_pack(args):
+    src = os.path.abspath(args.dir)
+    if not os.path.isdir(src):
+        die("不是目录：%s" % src)
+    pid = args.id or time.strftime("%Y%m%d-%H%M%S")
+    files = []
+    payload_root = None
+    for root, dirs, names in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in ("payload", ".git")]
+        for n in names:
+            full = os.path.join(root, n)
+            rel = os.path.relpath(full, src)
+            if rel.startswith("payload/") or rel in ("manifest.json", "pre.sh", "post.sh"):
+                continue
+            files.append(full)
+    if not files and not os.path.isdir(os.path.join(src, "payload")):
+        die("目录里没有文件")
+    # 目录树约定：<dir>/payload 若已存在则按它打包，否则按 <dir> 自身映射到 /
+    payload_src = os.path.join(src, "payload")
+    items = []
+    if os.path.isdir(payload_src):
+        base = payload_src
+        for root, _, names in os.walk(base):
+            for n in names:
+                full = os.path.join(root, n)
+                rel = "/" + os.path.relpath(full, base)
+                items.append((full, rel))
+    else:
+        for full in files:
+            items.append((full, "/" + os.path.relpath(full, src)))
+    manifest = {"id": pid, "version": args.version or read_version(),
+                "notes": args.notes or "", "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "files": []}
+    out = args.out or os.path.join(os.getcwd(), "AveryOS-patch-%s.avgpatch" % pid)
+    with tarfile.open(out, "w:gz") as tf:
+        tmpd = tempfile.mkdtemp(prefix="averypack-")
+        try:
+            for full, target in items:
+                dst = os.path.join(tmpd, "payload", target.lstrip("/"))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(full, dst)
+                manifest["files"].append({
+                    "path": target,
+                    "sha256": sha256(full),
+                    "size": os.path.getsize(full),
+                    "mode": oct(os.stat(full).st_mode & 0o777)[2:]})
+            if args.post:
+                manifest["hooks"] = {"post": [c.strip() for c in args.post.split(";") if c.strip()]}
+            with open(os.path.join(tmpd, "manifest.json"), "w", encoding="utf-8") as f:
+                json.dump(manifest, f, ensure_ascii=False, indent=1)
+            for name in ("manifest.json", "payload", "pre.sh", "post.sh"):
+                p = os.path.join(tmpd, name)
+                if os.path.exists(p):
+                    tf.add(p, arcname=name)
+        finally:
+            shutil.rmtree(tmpd, ignore_errors=True)
+    ok("已生成 %s（%d 个文件）" % (out, len(manifest["files"])))
+    print("   装到本机： sudo avery-patch apply %s" % out)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="avery-patch", description="Avery OS 增量补丁工具")
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("info", help="查看补丁包内容")
+    p.add_argument("package")
+    p.set_defaults(func=cmd_info)
+
+    p = sub.add_parser("apply", help="安装补丁（需要 sudo）")
+    p.add_argument("package")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("list", help="列出已安装补丁")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("rollback", help="回滚补丁（需要 sudo）")
+    p.add_argument("patch", nargs="?", default="last")
+    p.set_defaults(func=cmd_rollback)
+
+    p = sub.add_parser("pack", help="把目录打成补丁包")
+    p.add_argument("dir")
+    p.add_argument("--id")
+    p.add_argument("--version")
+    p.add_argument("--notes", default="")
+    p.add_argument("--post", default="")
+    p.add_argument("--out")
+    p.set_defaults(func=cmd_pack)
+
+    a = ap.parse_args()
+    if not getattr(a, "func", None):
+        ap.print_help()
+        return 0
+    return a.func(a) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

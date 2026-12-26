@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Avery 白板
+Name[zh_CN]=Avery 白板
+Comment=教学与会议用的多页白板，可书写、高亮、导出 PDF
+Comment[zh_CN]=教学与会议用的多页白板，可书写、高亮、导出 PDF
+Exec=avery-whiteboard
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=白板 教学 开会 drawing;

@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=加速引擎 疾风
+Name[zh_CN]=加速引擎 疾风
+Comment=查看并切换系统加速档位
+Comment[zh_CN]=查看并切换系统加速档位
+Exec=avery-boost-gui
+Icon=avery-toolbox
+Terminal=false
+Categories=Utility;X-Avery;
+Keywords=加速 性能 开机;

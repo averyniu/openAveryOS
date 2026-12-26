@@ -1,0 +1,16 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Name=Avery Settings
+Name[zh_CN]=Avery 设置
+GenericName=System Settings
+GenericName[zh_CN]=系统设置
+Comment=Display, language, network, AI, security, performance
+Comment[zh_CN]=显示、语言、网络蓝牙、AI、安全、性能
+Exec=avery-settings
+Icon=preferences-system
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;
+Keywords=settings;设置;配置

@@ -1,0 +1,37 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# 关闭 / 结束一个窗口
+#   avery-kill --soft <wid>   先请窗口自己关（wmctrl -c），2 秒还活着就 TERM
+#   avery-kill <wid>          强制结束（TERM → 1s → KILL）
+mode=hard
+if [ "$1" = "--soft" ]; then
+  mode=soft; shift
+fi
+wid="${1:-}"
+[ -z "$wid" ] && { notify-send "Avery" "没有指定窗口"; exit 1; }
+
+if [ "$mode" = "soft" ]; then
+  wmctrl -i -c "$wid" 2>/dev/null
+  sleep 2
+  if ! wmctrl -l 2>/dev/null | awk '{print $1}' | grep -qx "$wid"; then
+    exit 0
+  fi
+fi
+
+pid=$(xdotool getwindowpid "$wid" 2>/dev/null || true)
+if [ -z "$pid" ] || [ "$pid" = "0" ]; then
+  notify-send "Avery 任务管理器" "拿不到这个窗口的进程号，已改为关闭窗口"
+  wmctrl -i -c "$wid" 2>/dev/null
+  exit 0
+fi
+name=$(ps -p "$pid" -o comm= 2>/dev/null)
+kill -TERM "$pid" 2>/dev/null
+sleep 1
+if kill -0 "$pid" 2>/dev/null; then
+  kill -KILL "$pid" 2>/dev/null
+  notify-send "Avery 任务管理器" "已强制结束 $name（PID $pid）"
+else
+  notify-send "Avery 任务管理器" "已结束 $name（PID $pid）"
+fi

@@ -1,0 +1,69 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-hwtest —— 一键体检：显卡/3D、打印、摄像头、蓝牙、USB、音频、网络
+# 用法：avery-hwtest        终端里看完整报告
+#       avery-hwtest --gui  弹窗显示摘要
+export DISPLAY="${DISPLAY:-:0}"
+R=""
+add() { R="$R$1
+"; }
+
+add "== 系统 =="
+add "$(uname -srm) · $(nproc) 核 · $(free -h | awk '/Mem:/{print $2}') 内存"
+add "$(df -h / | tail -1 | awk '{print "根分区 "$2"，可用 "$4}')"
+
+add ""
+add "== 显卡 / 3D =="
+gpu=$(lspci 2>/dev/null | grep -Ei 'vga|3d|display' | head -2)
+[ -n "$gpu" ] && add "$gpu" || add "未枚举到显示控制器"
+if command -v glxinfo >/dev/null 2>&1; then
+  rend=$(glxinfo -B 2>/dev/null | grep -i 'OpenGL renderer' | cut -d: -f2- | sed 's/^ *//')
+  vera=$(glxinfo -B 2>/dev/null | grep -i 'OpenGL version' | cut -d: -f2- | sed 's/^ *//')
+  add "GL 渲染器：${rend:-无}"
+  add "GL 版本：${vera:-无}"
+  case "$rend" in
+    *llvmpipe*|*softpipe*) add "→ 当前是软件渲染（没开 3D 加速）" ;;
+    *) add "→ 已在用硬件/半虚拟化 3D" ;;
+  esac
+else
+  add "glxinfo 未安装"
+fi
+if command -v vulkaninfo >/dev/null 2>&1; then
+  add "Vulkan：$(vulkaninfo --summary 2>/dev/null | grep -m1 deviceName | cut -d= -f2- | sed 's/^ *//')"
+fi
+
+add ""
+add "== 打印 =="
+if systemctl is-active --quiet cups 2>/dev/null; then add "cups 服务：运行中"; else add "cups 服务：未运行（sudo systemctl start cups）"; fi
+pr=$(lpstat -p -d 2>/dev/null | head -4)
+[ -n "$pr" ] && add "$pr" || add "还没有配置打印机（设置 → 打印机 可添加）"
+
+add ""
+add "== 摄像头 =="
+cams=$(ls /dev/video* 2>/dev/null | tr '\n' ' ')
+if [ -n "$cams" ]; then
+  add "设备：$cams"
+  command -v v4l2-ctl >/dev/null 2>&1 && add "$(v4l2-ctl --list-devices 2>/dev/null | head -4)"
+else
+  add "未发现 /dev/video*（虚拟机需要在宿主把 USB 摄像头直通进来）"
+fi
+
+add ""
+add "== 蓝牙 =="
+if systemctl is-active --quiet bluetooth 2>/dev/null; then add "bluetooth 服务：运行中"; else add "bluetooth 服务：未运行"; fi
+bt=$(bluetoothctl list 2>/dev/null | head -2)
+[ -n "$bt" ] && add "$bt" || add "没有可用蓝牙控制器（虚拟机需直通宿主蓝牙适配器）"
+
+add ""
+add "== USB / 音频 / 网络 =="
+add "$(lsusb 2>/dev/null | head -5)"
+add "音频：$( (pactl info 2>/dev/null | grep -m1 'Server Name') || echo 'PulseAudio 未运行')"
+add "网络：$(ip -br addr 2>/dev/null | grep -v '^lo' | tr '\n' '|')"
+
+echo "$R"
+if [ "$1" = "--gui" ]; then
+  printf '%s' "$R" > /tmp/avery-hwtest.txt
+  (command -v zenity >/dev/null && zenity --text-info --title="Avery 硬件体检" --width=760 --height=560 --filename=/tmp/avery-hwtest.txt) 2>/dev/null &
+fi

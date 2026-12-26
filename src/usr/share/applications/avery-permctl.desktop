@@ -1,0 +1,11 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=应用权限
+Name[zh_CN]=应用权限
+Comment=管理软件对摄像头、麦克风、文件、网络的授权
+Exec=avery-permctl gui
+Icon=preferences-system-privacy
+Terminal=false
+Categories=System;Settings;Security;

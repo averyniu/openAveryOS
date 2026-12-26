@@ -1,0 +1,38 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-uninstall —— 图形化卸载软件（只列你自己装的，不动系统组件）
+set -u
+list=$(mktemp)
+# 手动安装（非系统基础包）的软件
+apt-mark showmanual 2>/dev/null | while read -r p; do
+  case "$p" in
+    ubuntu-*|linux-*|systemd*|grub*|xorg*|xfce4*|lightdm*|dbus*|apt*|dpkg*|bash|coreutils|python3-minimal|casper*) continue ;;
+  esac
+  section=$(dpkg-query -W -f='${Section}' "$p" 2>/dev/null)
+  size=$(dpkg-query -W -f='${Installed-Size}' "$p" 2>/dev/null)
+  [ -n "${size:-}" ] || continue
+  desc=$(dpkg-query -W -f='${binary:Summary}' "$p" 2>/dev/null | cut -c1-60)
+  echo "$p|$desc|$((size/1024))MB"
+done | sort -t'|' -k3 -hr > "$list"
+
+if [ ! -s "$list" ]; then
+  zenity --info --title="卸载软件" --text="没有找到可以卸载的额外软件。" --width=420; exit 0
+fi
+
+cols=(--column="卸载?" --column="软件包" --column="说明" --column="占用")
+args=()
+while IFS='|' read -r pkg desc size; do
+  args+=(FALSE "$pkg" "$desc" "$size")
+done < "$list"
+
+sel=$(zenity --list --checklist --title="卸载软件 · Avery OS" \
+  --text="勾选要卸载的软件，点「卸载」。系统组件已自动过滤，不会误删。" \
+  --width=760 --height=520 "${cols[@]}" "${args[@]}" 2>/dev/null) || exit 0
+[ -z "$sel" ] && exit 0
+
+pkgs=$(echo "$sel" | tr '|' ' ')
+zenity --question --title="确认卸载" --text="即将卸载：\n$pkgs\n\n配置文件一并删除。继续？" --width=460 || exit 0
+( sudo -n apt-get purge -y $pkgs 2>&1 | tail -20 ) | zenity --text-info --title="卸载中…" --width=700 --height=380
+zenity --info --title="完成" --text="已卸载：$pkgs" --width=420
