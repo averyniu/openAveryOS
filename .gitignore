@@ -1,0 +1,26 @@
+# 构建产物（走 GitHub Releases，不进仓库）
+*.qcow2
+*.img
+*.iso
+*.squashfs
+*.avgpatch
+*.part00
+*.part01
+*.part02
+*.part03
+build/
+dist/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
