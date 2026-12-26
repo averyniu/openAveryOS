@@ -1,0 +1,9 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Avery 快捷键注册
+Exec=avery-shortcuts
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

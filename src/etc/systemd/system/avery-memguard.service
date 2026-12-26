@@ -1,0 +1,17 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Unit]
+Description=Avery 内存自动管理（低内存时自动回收缓存）
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/avery-memguard
+Nice=19
+IOSchedulingClass=idle
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

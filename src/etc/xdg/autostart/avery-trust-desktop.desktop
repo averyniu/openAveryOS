@@ -1,0 +1,13 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Name=Avery 桌面快捷方式信任标记
+Comment=自动标记桌面上的快捷方式为可信，双击即可直接启动
+Exec=sh -c "sleep 4; avery-trust-desktop"
+Terminal=false
+NoDisplay=true
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
+X-XFCE-Autostart-Override=true

@@ -1,0 +1,4 @@
+# Avery：live 单用户桌面，保留免密 sudo（否则没法安装软件——live 用户没有密码）
+# 安全边界放在别处：ufw 默认拒绝入站、x11vnc 只监听 127.0.0.1、AI 动作逐条确认并审计。
+# 想收紧就删掉下面这行，然后自己给 avery 设置密码：sudo passwd avery
+avery ALL=(root) NOPASSWD: ALL

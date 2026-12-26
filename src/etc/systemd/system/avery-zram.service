@@ -1,0 +1,15 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Unit]
+Description=Avery zram 内存交换（压缩换页，减少磁盘 IO）
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/avery-zram 2048
+
+[Install]
+WantedBy=multi-user.target

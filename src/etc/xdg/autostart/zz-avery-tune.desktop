@@ -1,0 +1,11 @@
+[Desktop Entry]
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+Type=Application
+Name=Avery Session Tuning
+Comment=应用主题/字体/快捷键并确保任务栏与输入法在运行
+Exec=/usr/local/bin/avery-tune
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=1
