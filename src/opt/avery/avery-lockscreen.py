@@ -254,6 +254,12 @@ class Lock(Gtk.Window):
         self._icons_on()
         set_wallpaper(DESK_WALL)
         try:
+            subprocess.Popen(["/usr/local/bin/avery-shortcuts"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dict(os.environ))
+        except Exception:
+            pass
+        try:
             subprocess.Popen(["/usr/local/bin/avery-desktop-guard"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:

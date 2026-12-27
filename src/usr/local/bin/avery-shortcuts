@@ -13,10 +13,19 @@ for i in $(seq 1 20); do
   sleep 0.5
 done
 
+# 等会话总线与快捷键守护就绪：xfconfd 在、且 xfsettingsd 在跑，否则写入的绑定不会生效
+for i in $(seq 1 40); do
+  if xfconf-query -c xfce4-keyboard-shortcuts -l >/dev/null 2>&1 && pgrep -x xfsettingsd >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.5
+done
+
 setk() {  # $1=按键组合  $2=命令  $3=说明
   local key="/commands/custom/$1"
   xfconf-query -c xfce4-keyboard-shortcuts -p "$key" -n -t string -s "$2" >/dev/null 2>&1 || \
   xfconf-query -c xfce4-keyboard-shortcuts -p "$key" -s "$2" >/dev/null 2>&1
+  xfconf-query -c xfce4-keyboard-shortcuts -p "$key" >/dev/null 2>&1 || echo "SETK_FAIL $1" >>/tmp/avery-shortcuts.log
 }
 
 setk "<Super>a"          "avery-ai"                                             # Avery AI 助手
@@ -34,6 +43,10 @@ setk "<Super>q"          "avery-shortcuts --help"                              #
 setk "<Shift><Super>s"   "xfce4-screenshooter -r -c"                           # 区域截图
 setk "<Super>Print"      "xfce4-screenshooter"                                 # 截图
 setk "<Control><Alt>Delete" "xfce4-session-logout"                             # 注销菜单
+
+# 让守护重新加载键位（不重启会话）
+pkill -USR1 -x xfsettingsd >/dev/null 2>&1 || true
+pgrep -x xfsettingsd >/dev/null 2>&1 || (setsid xfsettingsd --replace >/dev/null 2>&1 &)
 
 if [ "$1" = "--help" ]; then
   command -v zenity >/dev/null 2>&1 && zenity --info --width=460 --title="Avery OS 快捷键" \
