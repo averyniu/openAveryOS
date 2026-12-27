@@ -36,6 +36,12 @@ setk "<Super>t"          "exo-open --launch TerminalEmulator"                  #
 setk "<Super>e"          "thunar"                                              # 文件管理器
 setk "<Super>comma"      "avery-settings"                                      # 设置
 setk "<Super>p"          "avery-settings"                                      # 设置（备用键）
+# Super+字母 在部分 xfwm4 主题里会被 WM 抢走，额外补一套 Ctrl+Alt 组合键（实测更稳）
+setk "<Control><Alt>t"   "exo-open --launch TerminalEmulator"                  # 终端
+setk "<Control><Alt>w"   "avery-whiteboard"                                    # 白板
+setk "<Control><Alt>a"   "avery-ai"                                            # Avery AI
+setk "<Control><Alt>s"   "avery-launcher --search"                             # 搜索
+setk "<Control><Alt>c"   "avery-settings"                                      # 系统设置
 setk "<Super>l"          "avery-lockscreen"
 setk "<Control><Shift>Escape" "xfce4-taskmanager"   # 任务管理器                                             # 锁屏
 setk "<Super>d"          "xfce4-popup-whiskermenu"                             # 全部应用
@@ -50,6 +56,6 @@ pgrep -x xfsettingsd >/dev/null 2>&1 || (setsid xfsettingsd --replace >/dev/null
 
 if [ "$1" = "--help" ]; then
   command -v zenity >/dev/null 2>&1 && zenity --info --width=460 --title="Avery OS 快捷键" \
-    --text="<b>Avery OS 全局快捷键</b>\n\nSuper + A　　Avery AI 助手\nSuper + S　　搜索框\nSuper + W　　白板\nSuper + B　　本地工具箱\nSuper + T　　终端\nSuper + E　　文件管理器\nSuper + ,　　系统设置\nSuper + D　　全部应用\nSuper + L　　锁屏\nShift+Super+S　区域截图\nCtrl+Alt+Delete　注销 / 关机\n\n窗口：Alt+Tab 切换 · Super+方向键 贴边 · Alt+F4 关闭" >/dev/null 2>&1
+    --text="<b>Avery OS 全局快捷键</b>\n\nSuper + A　　Avery AI 助手\nSuper + S　　搜索框\nSuper + W　　白板\nSuper + B　　本地工具箱\nSuper + T　　终端\nSuper + E　　文件管理器\nSuper + ,　　系统设置\nSuper + D　　全部应用\nSuper + L　　锁屏\nShift+Super+S　区域截图\nCtrl+Alt+T　终端（备用键）\nCtrl+Alt+W　白板（备用键）\nCtrl+Alt+Delete　注销 / 关机\n\n窗口：Alt+Tab 切换 · Super+方向键 贴边 · Alt+F4 关闭" >/dev/null 2>&1
 fi
 exit 0

@@ -33,6 +33,7 @@ except Exception:
     HAVE_CAIRO = False
 
 CMD_FILE = "/tmp/avery-launcher.cmd"
+QFILE = "/tmp/avery-launcher.q"
 PID_FILE = "/tmp/avery-launcher.pid"
 WD = 760
 HT = 486
@@ -313,7 +314,15 @@ class Launcher(Gtk.Window):
 
     def show_me(self):
         self.place()
-        self.entry.set_text("")
+        q = ""
+        if os.path.exists(QFILE):
+            try:
+                with open(QFILE) as f:
+                    q = f.read().strip()
+                os.unlink(QFILE)
+            except Exception:
+                q = ""
+        self.entry.set_text(q)
         self.refresh()
         self.show_all()
         self.deiconify()
@@ -377,6 +386,21 @@ def already_running():
 
 def main():
     args = sys.argv[1:]
+    # 胶囊搜索 / 外部调用：avery-search --query 关键词
+    if "--query" in args:
+        i = args.index("--query")
+        q = args[i + 1] if i + 1 < len(args) else ""
+        try:
+            with open(QFILE, "w") as f:
+                f.write(q)
+        except Exception:
+            pass
+        pid = already_running()
+        if pid:
+            os.kill(pid, 10)
+        else:
+            open(CMD_FILE, "w").close()
+        return
     if "--toggle" in args:
         pid = already_running()
         if pid:

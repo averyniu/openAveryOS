@@ -20,18 +20,21 @@ apply_sysctl() {
     max)      sw=5;  cache=30; dirty=10; ratio=3;  ;;
   esac
   need_root "$@"
-  cat > "$SYS" <<CONF
-# Avery OS 加速引擎 疾风 Gale —— 由 avery-boost 生成，可删
-vm.swappiness = $sw
-vm.vfs_cache_pressure = $cache
-vm.dirty_background_ratio = $ratio
-vm.dirty_ratio = $dirty
-vm.min_free_kbytes = 65536
-vm.overcommit_memory = 0
-kernel.sched_autogroup_enabled = 1
-net.core.somaxconn = 1024
-net.ipv4.tcp_fastopen = 3
-CONF
+  # 只写内核真的支持的键，避免 sysctl 报错刷屏
+  keep=""
+  add() { [ -e "/proc/sys/$(echo "$1" | tr '.' '/')" ] && keep="$keep$1 = $2\n"; }
+  add vm.swappiness $sw
+  add vm.vfs_cache_pressure $cache
+  add vm.dirty_background_ratio $ratio
+  add vm.dirty_ratio $dirty
+  add vm.dirty_writeback_centisecs 1500
+  add vm.dirty_expire_centisecs 3000
+  add vm.min_free_kbytes 65536
+  add vm.overcommit_memory 0
+  add kernel.sched_autogroup_enabled 1
+  add net.core.somaxconn 1024
+  add net.ipv4.tcp_fastopen 3
+  { echo "# Avery OS 加速引擎 疾风 Gale —— 由 avery-boost 生成，可删"; printf "%b" "$keep"; } > "$SYS"
   sysctl -p "$SYS" >/dev/null 2>&1
   # 磁盘调度：SSD/NVMe 用 none，机械盘用 mq-deadline
   for q in /sys/block/sd*/queue/scheduler /sys/block/nvme*/queue/scheduler /sys/block/vd*/queue/scheduler; do
@@ -40,6 +43,13 @@ CONF
     if grep -q none "$q" 2>/dev/null; then echo none > "$q" 2>/dev/null || true
     elif grep -q mq-deadline "$q" 2>/dev/null; then echo mq-deadline > "$q" 2>/dev/null || true; fi
   done
+  mkdir -p /etc/udev/rules.d
+  cat > /etc/udev/rules.d/60-avery-iosched.rules <<'RULE'
+# Avery OS：SSD/NVMe 用 none，机械盘用 mq-deadline（重启后依然生效）
+ACTION=="add|change", KERNEL=="nvme*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="mq-deadline"
+RULE
   mkdir -p /var/lib/avery && echo "$mode" > "$STATE"
   echo "✓ 加速引擎已切到「$mode」档（swappiness=$sw, cache_pressure=$cache）"
 }

@@ -26,10 +26,15 @@ def has_password():
 
 
 def set_autologin(on):
+    base = ("[Seat:*]\n"
+            "greeter-session=lightdm-gtk-greeter\n"
+            "user-session=avery\n"
+            "autologin-session=avery\n")
     if on:
-        body = "[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n" % USER
+        body = base + "autologin-user=%s\nautologin-user-timeout=0\n" % USER
     else:
-        body = "[Seat:*]\n# 已设置密码：关闭自动登录，开机必须输入密码\n"
+        body = base + ("# 已设置密码：关闭自动登录，开机由 lightdm 要求输入密码；\n"
+                       "# 桌面内锁屏仍会再次校验密码\n")
     tmp = "/tmp/avery-autologin.conf"
     with open(tmp, "w") as f:
         f.write(body)

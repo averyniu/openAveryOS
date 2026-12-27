@@ -730,8 +730,11 @@ class Win(Gtk.Window):
                 sh("xrandr --output %s --mode %s" % (self.out_name, mode), 15)
         dpi = {"100%": 96, "125%": 120, "150%": 144, "175%": 168, "200%": 192}.get(
             self.scale_combo.get_active_text(), 96)
+        # -n 只在属性不存在时写入，必须先试再补一次强制写，否则已有值改不动
         sh("xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d" % dpi)
+        sh("xfconf-query -c xsettings -p /Xft/DPI -t int -s %d" % dpi)
         sh("xfconf-query -c xsettings -p /Gtk/ScalingFactor -n -t double -s %.2f" % (dpi / 96.0))
+        sh("xfconf-query -c xsettings -p /Gtk/ScalingFactor -t double -s %.2f" % (dpi / 96.0))
         if self.out_name:
             sh("xrandr --output %s --brightness %.2f" % (self.out_name, self.bright.get_value() / 100.0))
         self.toast("显示设置已应用")

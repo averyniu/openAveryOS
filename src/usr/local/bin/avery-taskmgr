@@ -1,14 +1,8 @@
-#!/bin/bash
+#!/bin/sh
 # Copyright (c) 2026 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-#
-# Avery 任务管理器入口：优先 xfce4-taskmanager（真实的进程/CPU/内存/结束进程）
-export LANG="${LANG:-zh_CN.UTF-8}"
-
-if command -v xfce4-taskmanager >/dev/null 2>&1; then
-  exec xfce4-taskmanager "$@"
+# avery-taskmgr —— 任务管理器入口（有 Avery 面板用 Xfce 任务管理器兜底）
+if [ -x /usr/bin/xfce4-taskmanager ]; then
+  exec /usr/bin/xfce4-taskmanager "$@"
 fi
-if command -v gnome-system-monitor >/dev/null 2>&1; then
-  exec gnome-system-monitor "$@"
-fi
-exec xfce4-terminal -e "top -d 2"
+exec /usr/bin/python3 /opt/avery/avery-toolbox.py --tab=process "$@"

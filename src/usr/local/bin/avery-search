@@ -1,0 +1,5 @@
+#!/bin/sh
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# avery-search —— 胶囊搜索按钮/快捷键入口，把关键词直接带进启动器的搜索框
+exec /usr/bin/python3 /opt/avery/avery-launcher.py "$@"

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# avery-index —— 预建应用索引（.desktop 清单），让启动器/搜索首屏就快
+exec /usr/bin/python3 - <<'PY'
+import json, os, glob
+out = os.path.expanduser("~/.cache/avery")
+os.makedirs(out, exist_ok=True)
+items = []
+for d in ("/usr/share/applications", "/usr/local/share/applications",
+          os.path.expanduser("~/.local/share/applications")):
+    for f in glob.glob(os.path.join(d, "*.desktop")):
+        name = None
+        hidden = False
+        for line in open(f, encoding="utf-8", errors="ignore"):
+            if line.startswith("Name=") and name is None:
+                name = line.split("=", 1)[1].strip()
+            elif line.startswith("NoDisplay=true") or line.startswith("Hidden=true"):
+                hidden = True
+        if name and not hidden:
+            items.append({"name": name, "file": f})
+json.dump(items, open(os.path.join(out, "apps.json"), "w"), ensure_ascii=False)
+print("indexed", len(items))
+PY

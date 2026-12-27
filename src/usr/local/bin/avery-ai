@@ -1,0 +1,5 @@
+#!/bin/sh
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# avery-ai —— 薄封装，保证桌面入口/快捷键/胶囊都能直接调用
+exec /usr/bin/python3 /opt/avery/avery-ai.py "$@"

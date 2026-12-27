@@ -2,13 +2,16 @@
 # -*- coding: utf-8 -*-
 # Copyright (c) 2026 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Avery 锁屏页（v10 最终方案）。
+"""Avery 锁屏页。
 
-背景不走"全屏 GTK 窗口"：在无合成器的 X 会话里全屏窗口首帧常不提交，
-表现为开机一片纯色/黑屏。改为把预制的锁屏底图（壁纸+蒙版+品牌字）用 xfconf
-设成 xfdesktop 的壁纸——桌面窗口由 xfdesktop 绘制，一定可见。
-时钟/日期/提示/密码框放在很小的居中窗口里（小窗口映射稳定）。
-解锁后把壁纸换回默认蓝色壁纸。无密码时回车立即进入，否则 2.6 秒自动进入。
+设计要点（踩过的坑都记在这里）：
+1. 无合成器的 X 会话里"全屏 GTK 窗口"首帧经常不提交，表现为开机纯色/黑屏；
+2. 于是锁屏画面改为「预制图片 + xfdesktop 壁纸」：本程序用 ImageMagick 把
+   当前时间/日期/提示画到壁纸图上，再用 xfconf 把它设为桌面壁纸——xfdesktop
+   自己绘制，任何分辨率下都一定可见（实机已验证）；
+3. 键盘用「1×1 小窗口 + 整屏键盘抓取」接收，不依赖可见控件绘制；
+4. 默认没有密码：回车/空格/Esc 直接进桌面；在设置里设过密码则必须输对才能进；
+5. 解锁后换回默认蓝色壁纸，删除 /tmp/avery.lock（胶囊据此恢复显示）。
 """
 import os
 import re
@@ -19,19 +22,22 @@ import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 
 USER = "avery"
-LOCK_BG = "/usr/share/backgrounds/avery-lock-bg.png"
-DESK_WALL = "/usr/share/backgrounds/avery-wallpaper.png"
-CSS = b"""
-window { background-color: #0b0f1a; border-radius: 0; }
-label.clock { color: #ffffff; font-size: 64px; font-weight: 300; }
-label.date  { color: #b9c2d4; font-size: 19px; }
-label.hint  { color: #eef0f6; font-size: 16px; }
-label.err   { color: #ff6f66; font-size: 15px; }
-entry { font-size: 18px; }
-"""
+WALL = "/usr/share/backgrounds/avery-wallpaper.png"
+FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+PAGE = "/tmp/avery-lock-page.png"
+LOG = os.environ.get("AVERY_LOCK_LOG") or os.path.expanduser("~avery/avery-lock.log")
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), msg))
+    except Exception:
+        pass
 
 
 def has_password():
@@ -75,174 +81,153 @@ def monitors():
 
 
 def set_wallpaper(path):
-    ok = False
     for m in monitors():
         for key in ("/image-path", "/workspace0/last-image", "/workspace1/last-image",
                     "/workspace2/last-image", "/workspace3/last-image"):
-            try:
-                subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", m + key, "-s", path],
-                               timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                ok = True
-            except Exception:
-                pass
+            subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", m + key, "-s", path],
+                           timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for w in range(4):
-            try:
-                subprocess.run(["xfconf-query", "-c", "xfce4-desktop",
-                                "-p", "%s/workspace%d/image-style" % (m, w), "-s", "3"],
-                               timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
-    return ok
+            subprocess.run(["xfconf-query", "-c", "xfce4-desktop",
+                            "-p", "%s/workspace%d/image-style" % (m, w), "-s", "3"],
+                           timeout=8, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def render_page(w, h, need_pw):
+    now = time.localtime()
+    clock = time.strftime("%H:%M", now)
+    wd = "一二三四五六日"[now.tm_wday]
+    date = "%d 年 %d 月 %d 日  星期%s" % (now.tm_year, now.tm_mon, now.tm_mday, wd)
+    hint = "请输入密码 · 回车解锁" if need_pw else "没有密码 · 按回车进入"
+    c = max(96, int(h * 0.203))      # 时钟字号
+    d = max(22, int(h * 0.041))      # 日期字号
+    s = max(18, int(h * 0.037))      # 提示字号
+    b = max(16, int(h * 0.030))      # 品牌字号
+    cmd = ["convert", WALL,
+           "-resize", "%dx%d^" % (w, h), "-gravity", "center", "-extent", "%dx%d" % (w, h),
+           "-modulate", "50,95", "-font", FONT, "-gravity", "north",
+           "-fill", "#8f9bb3", "-pointsize", str(b), "-annotate", "+0+%d" % int(h * 0.072),
+           "AVERY OS  ·  24.04 LTS",
+           "-fill", "white", "-pointsize", str(c), "-annotate", "+0+%d" % int(h * 0.139),
+           clock,
+           "-fill", "#cfd7e8", "-pointsize", str(d), "-annotate", "+0+%d" % int(h * 0.380),
+           date,
+           "-fill", "#e8ecf6", "-pointsize", str(s), "-annotate", "+0+%d" % int(h * 0.468),
+           hint,
+           PAGE]
+    try:
+        subprocess.run(cmd, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    except Exception as e:
+        log("render failed %s" % e)
+        return False
+    return os.path.exists(PAGE)
 
 
 class Lock(Gtk.Window):
     def __init__(self):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.set_decorated(False)
-        self.set_keep_above(True)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
         self.set_resizable(False)
         self.need_pw = has_password()
         self.stay = bool(os.environ.get("AVERY_LOCK_STAY"))
 
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), prov,
-                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        scr = self.get_screen()
+        self.sw, self.sh = scr.get_width(), scr.get_height()
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.box = box
-        box.set_border_width(22)
-        self.clock = Gtk.Label(label="")
-        self.clock.get_style_context().add_class("clock")
-        self.date = Gtk.Label(label="")
-        self.date.get_style_context().add_class("date")
-        box.pack_start(self.clock, False, False, 0)
-        box.pack_start(self.date, False, False, 0)
-
-        self.entry = Gtk.Entry()
-        self.entry.set_visibility(False)
-        self.entry.set_width_chars(20)
-        self.entry.set_placeholder_text("输入密码后按回车")
-        self.entry.connect("activate", self.try_unlock)
-        self.err = Gtk.Label(label="")
-        self.err.get_style_context().add_class("err")
-        if self.need_pw:
-            box.pack_start(self.entry, False, False, 4)
-        hint = Gtk.Label(label=("需要密码才能进入" if self.need_pw
-                                else "没有密码 · 按回车进入"))
-        hint.get_style_context().add_class("hint")
-        box.pack_start(hint, False, False, 0)
-        box.pack_start(self.err, False, False, 0)
-
-        self.add(box)
-        self.set_default_size(560, 300)
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.show_all()
-        if self.entry:
-            self.entry.grab_focus()
-        self.connect("key-press-event", self._on_key)
-        self.tick()
-
-        # 锁屏期间：隐藏桌面图标 + 通知胶囊让位
-        self._old_icons = None
-        try:
-            out = subprocess.run(["xfconf-query", "-c", "xfce4-desktop",
-                                  "-p", "/desktop-icons/style"],
-                                 capture_output=True, text=True).stdout.strip()
-            if out.isdigit():
-                self._old_icons = out
-        except Exception:
-            pass
         try:
             open("/tmp/avery.lock", "w").write("1")
         except Exception:
             pass
-        self._icons_off()
-        set_wallpaper(LOCK_BG)
-        GLib.timeout_add_seconds(1, self.tick)
-        GLib.timeout_add(4000, self._assert_bg)
-        self.connect("map-event", lambda *a: [GLib.timeout_add(d, self._center) for d in (50, 300, 900, 2000)] and False)
-        GLib.timeout_add(200, self._kick)
-        self._kick_n = 0
-        GLib.timeout_add(600, self._kick_loop)
-        GLib.timeout_add_seconds(2, self._center)
-        GLib.timeout_add(120, self.present)
-        # 无密码也停在锁屏，等用户按回车进入（开机必须先看到锁屏页）
 
-    def _kick(self):
-        """强制首帧提交（无合成器时新窗口常先显示成一块黑）"""
+        # 1) 画锁屏页并设为壁纸
+        if render_page(self.sw, self.sh, self.need_pw):
+            set_wallpaper(PAGE)
+            log("page rendered %dx%d need_pw=%s" % (self.sw, self.sh, self.need_pw))
+        else:
+            set_wallpaper("/usr/share/backgrounds/avery-lock-bg.png")
+            log("fallback lock-bg")
+
+        # 2) 1×1 焦点窗口（只为收键盘，画面交给壁纸）
+        self.set_default_size(1, 1)
+        self.add(Gtk.Label(label=""))
+        self.move(0, max(0, self.sh - 1))
+        self.show_all()
+
+        # 3) 需要密码时再叠一个输入窗（尺寸可控、实机能画出来）
+        self.entry = None
+        if self.need_pw:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            box.set_border_width(18)
+            e = Gtk.Entry()
+            e.set_visibility(False)
+            e.set_width_chars(18)
+            e.set_placeholder_text("输入密码后按回车")
+            e.connect("activate", self.try_unlock)
+            box.pack_start(e, False, False, 0)
+            self.entry = e
+            win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+            win.set_decorated(False)
+            win.set_keep_above(True)
+            win.set_skip_taskbar_hint(True)
+            win.add(box)
+            win.set_default_size(420, 120)
+            win.set_position(Gtk.WindowPosition.CENTER)
+            win.show_all()
+            self.pw_win = win
+
+        self.connect("key-press-event", self._on_key)
+        self.connect("destroy", lambda *a: Gtk.main_quit())
+        self._grab_n = 0
+        GLib.timeout_add(300, self._grab)
+        GLib.timeout_add(900, self._retick)
+        GLib.timeout_add_seconds(20, self._refresh)
+        log("lock ready")
+
+    def _grab(self):
+        """开机就要能按回车：整屏抓键盘，焦点强制给锁屏窗口。"""
+        self._grab_n += 1
         try:
-            self.queue_draw()
-            if self.box is not None:
-                self.box.queue_draw()
-            gd = self.get_window()
-            if gd is not None:
-                gd.invalidate_rect(None, True)
-                gd.process_updates(True)
-        except Exception:
-            pass
-        return False
-
-    def _kick_loop(self):
-        self._kick_n += 1
-        self._kick()
-        return self._kick_n < 14
-
-    def _reload_desk(self):
-        subprocess.run("pkill -USR1 -x xfdesktop", shell=True, capture_output=True)
-
-    def _icons_off(self):
-        return
-
-    def _icons_on(self):
-        return
-
-    def _center(self):
-        """WM 有时忽略映射前的 CENTER，这里按屏幕尺寸强制摆到正中并置顶。"""
-        try:
-            W = self.get_screen().get_width()
-            H = self.get_screen().get_height()
-            w, h = self.get_size()
-            x, y = (W - w) // 2, (H - h) // 2
-            if self.get_position() != (x, y):
-                self.move(x, y)
-            self.set_keep_above(True)
             self.present()
-        except Exception:
-            pass
-        return True
+            if self.entry is not None:
+                self.pw_win.present()
+                self.entry.grab_focus()
+            else:
+                gd = self.get_window()
+                seat = Gdk.Display.get_default().get_default_seat()
+                seat.grab(gd, Gdk.SeatCapabilities.KEYBOARD, False, None, None, None)
+                gd.focus(Gdk.CURRENT_TIME)
+        except Exception as e:
+            log("grab err %s" % e)
+        return self._grab_n < 8
 
-    def tick(self):
-        now = time.localtime()
-        self.clock.set_text(time.strftime("%H:%M", now))
-        wd = "一二三四五六日"[now.tm_wday]
-        self.date.set_text("%d 年 %d 月 %d 日  星期%s" % (now.tm_year, now.tm_mon, now.tm_mday, wd))
-        return True
-
-    def _assert_bg(self):
-        set_wallpaper(LOCK_BG)
-        return True
-
-    def _auto(self):
-        if not self.need_pw:
-            self.finish()
+    def _retick(self):
+        """开机第一帧壁纸可能还没被 xfdesktop 应用，重写一次更保险。"""
+        if render_page(self.sw, self.sh, self.need_pw):
+            set_wallpaper(PAGE)
         return False
+
+    def _refresh(self):
+        """每 20 秒刷新一次时间（换壁纸图片，时钟继续走）。"""
+        if render_page(self.sw, self.sh, self.need_pw):
+            set_wallpaper(PAGE)
+        return True
 
     def _on_key(self, _w, e):
         name = Gdk.keyval_name(e.keyval) or ""
-        if not self.need_pw and name in ("Return", "KP_Enter", "space", "Escape"):
+        if self.need_pw:
+            return False
+        if name in ("Return", "KP_Enter", "space", "Escape"):
             self.finish()
             return True
         return False
 
     def try_unlock(self, *_a):
-        pw = self.entry.get_text() if self.need_pw else ""
+        pw = self.entry.get_text() if self.entry is not None else ""
         if check_password(pw):
             self.finish()
         else:
-            self.err.set_text("密码不正确")
+            log("bad password")
             self.entry.set_text("")
         return True
 
@@ -251,20 +236,15 @@ class Lock(Gtk.Window):
             os.unlink("/tmp/avery.lock")
         except Exception:
             pass
-        self._icons_on()
-        set_wallpaper(DESK_WALL)
-        try:
-            subprocess.Popen(["/usr/local/bin/avery-shortcuts"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             env=dict(os.environ))
-        except Exception:
-            pass
-        try:
-            subprocess.Popen(["/usr/local/bin/avery-desktop-guard"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
-        # 必须先销毁窗口再退出，否则解锁后面板会残留在屏幕上
+        set_wallpaper(WALL)
+        for cmd in ("/usr/local/bin/avery-shortcuts", "/usr/local/bin/avery-desktop-guard"):
+            try:
+                subprocess.Popen([cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 env=dict(os.environ))
+            except Exception:
+                pass
+        log("unlocked")
+        # 必须先销毁窗口再退出，否则解锁后会残留
         try:
             self.hide()
             self.destroy()
