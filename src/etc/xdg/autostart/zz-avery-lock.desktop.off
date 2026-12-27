@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Avery 锁屏
+Comment=进入桌面后先显示锁屏页
+Exec=avery-lock-at-boot
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

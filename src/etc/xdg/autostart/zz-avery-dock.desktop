@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Avery 胶囊任务栏
+Comment=启动胶囊任务栏（自动守护重启）
+Exec=avery-dock-run
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

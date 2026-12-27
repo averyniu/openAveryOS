@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Avery 桌面
+Comment=桌面图标与壁纸
+Exec=sh -c "pgrep -x xfdesktop >/dev/null || xfdesktop"
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

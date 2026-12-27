@@ -1,0 +1,24 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 胶囊任务栏守护：常驻循环，崩了 3 秒后自动拉起；日志 ~/.local/share/avery/dock.log 与 /tmp/avery-dock.log
+export DISPLAY="${DISPLAY:-:0}"
+mkdir -p "$HOME/.local/share/avery" 2>/dev/null
+LOG1="$HOME/.local/share/avery/dock.log"
+LOG2=/tmp/avery-dock.log
+echo "[$(date +%H:%M:%S)] dock-run start DISPLAY=$DISPLAY" >>"$LOG2" 2>>"$LOG2"
+for i in $(seq 1 8); do
+    if ! pgrep -f "avery-dock.py" >/dev/null 2>&1; then
+        python3 /opt/avery/avery-dock.py >>"$LOG1" 2>>"$LOG1" &
+        echo "[$(date +%H:%M:%S)] spawn dock pid=$!" >>"$LOG2" 2>>"$LOG2"
+    fi
+    sleep 3
+done
+# 之后转入低频守候（会话结束自然退出）
+while pgrep -x xfwm4 >/dev/null 2>&1; do
+    if ! pgrep -f "avery-dock.py" >/dev/null 2>&1; then
+        python3 /opt/avery/avery-dock.py >>"$LOG1" 2>>"$LOG1" &
+        echo "[$(date +%H:%M:%S)] respawn dock" >>"$LOG2" 2>>"$LOG2"
+    fi
+    sleep 5
+done

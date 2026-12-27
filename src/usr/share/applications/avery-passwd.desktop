@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=登录与锁屏
+Comment=设置密码、开关开机自动登录、立即锁屏
+Exec=avery-passwd
+Icon=system-lock-screen
+Terminal=false
+Categories=Settings;System;
+StartupNotify=false

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=剪贴板历史
+Comment=查看并重新复制最近复制过的文本
+Exec=avery-clipboard
+Icon=edit-paste
+Terminal=false
+Categories=Utility;
+StartupNotify=false

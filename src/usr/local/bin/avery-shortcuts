@@ -26,7 +26,9 @@ setk "<Super>b"          "avery-toolbox"                                       #
 setk "<Super>t"          "exo-open --launch TerminalEmulator"                  # 终端
 setk "<Super>e"          "thunar"                                              # 文件管理器
 setk "<Super>comma"      "avery-settings"                                      # 设置
-setk "<Super>l"          "xflock4"                                             # 锁屏
+setk "<Super>p"          "avery-settings"                                      # 设置（备用键）
+setk "<Super>l"          "avery-lockscreen"
+setk "<Control><Shift>Escape" "xfce4-taskmanager"   # 任务管理器                                             # 锁屏
 setk "<Super>d"          "xfce4-popup-whiskermenu"                             # 全部应用
 setk "<Super>q"          "avery-shortcuts --help"                              # 快捷键速查
 setk "<Shift><Super>s"   "xfce4-screenshooter -r -c"                           # 区域截图

@@ -34,25 +34,12 @@ paintroot() {
 }
 
 paintroot
-# 登录后分批收拾：分辨率稳定需要几十秒，每批"补壁纸 + 重启桌面进程"，后几批只兜底
-for d in 5 20 40 70 100 140; do
-  sleep 5
-  paintroot
-  if pgrep -x xfdesktop >/dev/null 2>&1; then
-    pkill -x xfdesktop >/dev/null 2>&1
-    sleep 1
-  fi
-  ( xfdesktop >/dev/null 2>&1 & )
-  sleep 2
-  paintroot
-done
 
 # 常驻看守：只在桌面进程真的不在了才拉起（不再用尺寸判断，避免误杀）
 while :; do
   sleep 6
   if ! pgrep -x xfdesktop >/dev/null 2>&1; then
-    ( xfdesktop >/dev/null 2>&1 & )
-    sleep 2
-    paintroot
+    ( setsid xfdesktop >/dev/null 2>&1 & )
+    sleep 3
   fi
 done

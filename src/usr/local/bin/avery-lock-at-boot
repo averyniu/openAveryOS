@@ -1,0 +1,11 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 进桌面后先显示 Avery 自绘锁屏页（默认无密码：回车立即进入，否则 2.5 秒自动进入；
+# 在设置里设过密码则要求输入密码）。画面由根窗口承载，不依赖全屏 GTK 窗口。
+for i in $(seq 1 30); do
+    [ -n "$DISPLAY" ] && break
+    sleep 0.3
+done
+sleep 3
+exec timeout 1800 python3 /opt/avery/avery-lockscreen.py

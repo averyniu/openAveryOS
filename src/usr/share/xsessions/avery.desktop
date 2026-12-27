@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Avery 桌面
+Comment=openAveryOS 桌面会话（胶囊任务栏 + Avery AI）
+Exec=/usr/local/bin/avery-desktop-start
+TryExec=/usr/local/bin/avery-desktop-start
+Type=Application
+DesktopNames=XFCE;Avery

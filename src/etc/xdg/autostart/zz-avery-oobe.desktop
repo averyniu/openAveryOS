@@ -1,0 +1,9 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=首次启动向导
+Exec=sh -c '[ -f "$HOME/.config/avery/.oobe-done" ] || avery-oobe'
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

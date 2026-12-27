@@ -1,0 +1,21 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 首次开机初始化：默认空密码（开机直接进桌面/锁屏回车即进）+ 本机管理免密 sudo
+set -e
+STAMP=/var/lib/avery/.firstboot
+mkdir -p /var/lib/avery
+# 1) sudo 免密（仅本机日常管理用，不改变对外权限模型）
+cat > /etc/sudoers.d/50-avery <<'S'
+avery ALL=(ALL) NOPASSWD: ALL
+Defaults:avery !requiretty
+S
+chmod 440 /etc/sudoers.d/50-avery
+# 2) 首次开机：清空 avery 密码（默认不设密码；用户可在「设置 → 账户」里自己设，设了就要求输入）
+if [ ! -f "$STAMP" ]; then
+    passwd -d avery >/dev/null 2>&1 || true
+    mkdir -p /home/avery/.cache/sessions /home/avery/.local/share/avery 2>/dev/null || true
+    chown -R avery:avery /home/avery/.cache /home/avery/.local 2>/dev/null || true
+    date > "$STAMP"
+fi
+exit 0

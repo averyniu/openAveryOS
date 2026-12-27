@@ -1,0 +1,12 @@
+[Unit]
+Description=openAveryOS 首次开机初始化（默认空密码 / 免密维护）
+After=local-fs.target
+Before=lightdm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/avery-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

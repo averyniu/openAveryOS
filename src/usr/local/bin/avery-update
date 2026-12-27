@@ -1,0 +1,12 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 安装增量补丁：avery-update /path/to/openAveryOS-patch-x.y.z.averypatch（不用重装系统）
+set -e
+P="${1:?用法: avery-update 补丁文件.averypatch}"
+[ -f "$P" ] || { echo "找不到补丁：$P"; exit 1; }
+T=$(mktemp -d)
+tar -C "$T" -xzf "$P"
+echo "补丁版本：$(cat "$T/patch/VERSION" 2>/dev/null || echo 未知)"
+sudo bash "$T/patch/apply.sh"
+rm -rf "$T"

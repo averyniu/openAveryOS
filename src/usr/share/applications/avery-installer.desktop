@@ -1,0 +1,11 @@
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=安装 openAveryOS
+Name[zh_CN]=安装 openAveryOS
+Comment=把系统安装到本机硬盘（会清空目标磁盘）
+Exec=avery-installer
+Icon=drive-harddisk
+Terminal=false
+Categories=System;

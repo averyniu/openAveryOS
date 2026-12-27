@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 牛宗瀚Avery · SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- openAveryOS 桌面空白处右键菜单 -->
+<xfdesktop-menu>
+  <separator/>
+  <menu name="Avery 快捷操作" icon="applications-system">
+    <item name="打开资源管理器" icon="system-file-manager" command="thunar"/>
+    <item name="打开终端" icon="utilities-terminal" command="xfce4-terminal"/>
+    <item name="剪贴板历史" icon="edit-paste" command="avery-clipboard"/>
+    <item name="本地工具箱" icon="applications-utilities" command="avery-toolbox"/>
+    <item name="任务管理器" icon="utilities-system-monitor" command="xfce4-taskmanager"/>
+  </menu>
+  <menu name="Avery 效率" icon="applications-system">
+    <item name="白板（教学/会议）" icon="x-office-drawing" command="avery-whiteboard"/>
+    <item name="Avery AI 助手" icon="applications-science" command="avery-ai"/>
+    <item name="Avery Forge（AI 生成软件）" icon="applications-development" command="avery-forge"/>
+    <item name="系统设置" icon="preferences-system" command="avery-settings"/>
+  </menu>
+  <separator/>
+  <item name="显示设置" icon="video-display" command="xfce4-display-settings"/>
+  <item name="桌面设置" icon="preferences-desktop" command="xfce4-desktop --settings"/>
+  <separator/>
+  <menu name="所有应用" icon="applications-other">
+    <include type="system" style="simple" unique="true"/>
+  </menu>
+</xfdesktop-menu>

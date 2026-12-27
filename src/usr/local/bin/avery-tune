@@ -160,3 +160,15 @@ fi
 
 # ---- 时间：只显示 时:分，日期在后面（胶囊自己负责渲染），这里保证 NTP 校时
 sudo -n /usr/local/bin/avery-root set-ntp >/dev/null 2>&1 || sudo -n timedatectl set-ntp true >/dev/null 2>&1 || true
+
+# ---- 桌面右键菜单（资源管理器/工具箱/白板/AI 等）：xfdesktop 读 desktop-menu
+xfconf-query -c xfce4-desktop -p /desktop-menu/menu-file -n -t string \
+  -s /etc/xdg/xfce4/desktop/avery-menu.xml >/dev/null 2>&1 || true
+xfconf-query -c xfce4-desktop -p /desktop-menu/show -n -t bool -s true >/dev/null 2>&1 || true
+# 桌面图标：由我们自己在 ~/Desktop 放快捷方式（此电脑/文件系统/回收站/工具箱），
+# 因此关掉 xfdesktop 自带的 主目录/文件系统/回收站，避免同名图标出现两份。
+for k in show-filesystem show-trash show-home; do
+  xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -n -t bool -s false >/dev/null 2>&1 || true
+  xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -s false >/dev/null 2>&1 || true
+done
+xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-removable -n -t bool -s false >/dev/null 2>&1 || true

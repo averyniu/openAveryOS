@@ -643,6 +643,33 @@ class Win(Gtk.Window):
             self.res_combo.set_active(len(uniq) - 1)
         c.pack_start(self.kv("分辨率（%s）" % (self.out_name or "-"), self.res_combo), False, False, 0)
 
+        # 刷新率
+        self.rate_combo = Gtk.ComboBoxText()
+        rates = []
+        try:
+            txt = sh("xrandr --query | grep -A1 ' connected' | head -8")
+            cur_rate = ""
+            for line in txt.splitlines():
+                if "*" in line:
+                    for tok in line.split():
+                        if tok.endswith("*") and re.match(r"^[\d.]+\*", tok):
+                            cur_rate = tok.replace("*", "")
+                if re.match(r"^\s+\d+x\d+", line):
+                    for tok in line.split():
+                        r0 = tok.replace("*", "").replace("+", "")
+                        if re.match(r"^[\d.]+$", r0) and r0 not in rates:
+                            rates.append(r0)
+            rates.sort(key=float, reverse=True)
+            for r in rates:
+                self.rate_combo.append_text(r + " Hz")
+            if cur_rate and cur_rate in rates:
+                self.rate_combo.set_active(rates.index(cur_rate))
+            elif rates:
+                self.rate_combo.set_active(0)
+        except Exception:
+            pass
+        c.pack_start(self.kv("刷新率", self.rate_combo), False, False, 0)
+
         self.scale_combo = Gtk.ComboBoxText()
         for s in ["100%", "125%", "150%", "175%", "200%"]:
             self.scale_combo.append_text(s)
@@ -660,12 +687,47 @@ class Win(Gtk.Window):
         c.pack_start(self.info("分辨率与缩放作用于整机；亮度用 xrandr 软件调光，"
                                "不支持的显卡上滑块无效属正常。"), False, False, 0)
         box.pack_start(c, False, False, 0)
+
+        g = self.card("图形加速（合成器 / 垂直同步）")
+        comp = sh("xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null").strip()
+        self.comp_sw = Gtk.Switch()
+        self.comp_sw.set_active(comp.lower() in ("true", "1"))
+        self.comp_sw.connect("notify::active", self.toggle_compositing)
+        g.pack_start(self.kv("窗口合成（阴影、圆角、过渡动画）", self.comp_sw), False, False, 0)
+
+        vsync = sh("xfconf-query -c xfwm4 -p /general/vsync 2>/dev/null").strip()
+        self.vsync_sw = Gtk.Switch()
+        self.vsync_sw.set_active(vsync.lower() in ("true", "1"))
+        self.vsync_sw.connect("notify::active", self.toggle_vsync)
+        g.pack_start(self.kv("垂直同步（减少撕裂，低端显卡可关）", self.vsync_sw), False, False, 0)
+
+        gl = sh("glxinfo -B 2>/dev/null | grep -i 'OpenGL renderer'").strip()
+        g.pack_start(self.info("当前渲染器：%s" % (gl.split(":", 1)[1].strip() if ":" in gl else "未知（未装 glxinfo）")),
+                     False, False, 0)
+        box.pack_start(g, False, False, 0)
         return box
+
+    def toggle_compositing(self, sw, *_a):
+        on = "true" if sw.get_active() else "false"
+        sh("xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s %s" % on)
+        sh("xfconf-query -c xfwm4 -p /general/use_compositing -t bool -s %s" % on)
+        sh("xfwm4 --replace >/dev/null 2>&1 &")
+        self.toast("窗口合成已%s" % ("开启" if sw.get_active() else "关闭"))
+
+    def toggle_vsync(self, sw, *_a):
+        on = "true" if sw.get_active() else "false"
+        sh("xfconf-query -c xfwm4 -p /general/vsync -n -t bool -s %s" % on)
+        sh("xfconf-query -c xfwm4 -p /general/vsync -t bool -s %s" % on)
+        self.toast("垂直同步已%s" % ("开启" if sw.get_active() else "关闭"))
 
     def apply_display(self):
         mode = self.res_combo.get_active_text()
+        rate = (self.rate_combo.get_active_text() or "").replace(" Hz", "").strip()
         if self.out_name and mode:
-            sh("xrandr --output %s --mode %s" % (self.out_name, mode), 15)
+            if rate:
+                sh("xrandr --output %s --mode %s --rate %s" % (self.out_name, mode, rate), 15)
+            else:
+                sh("xrandr --output %s --mode %s" % (self.out_name, mode), 15)
         dpi = {"100%": 96, "125%": 120, "150%": 144, "175%": 168, "200%": 192}.get(
             self.scale_combo.get_active_text(), 96)
         sh("xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d" % dpi)

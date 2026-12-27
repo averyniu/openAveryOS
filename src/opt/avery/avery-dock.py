@@ -390,6 +390,7 @@ class Dock(Gtk.Window):
     def __init__(self):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.apps = L.installed_apps()
+        self.pinned_children = []
         self.win_buttons = {}
         self.launcher = None
         self.always = L.load_json("dock.json", {}).get("always", False)
@@ -421,7 +422,9 @@ class Dock(Gtk.Window):
         self.box.pack_start(self.mkbtn("avery-search", t("search"),
                                        self.open_search, size=27), False, False, 0)
         for a in self.pinned():
-            self.box.pack_start(self.app_btn(a), False, False, 0)
+            b = self.app_btn(a)
+            self.box.pack_start(b, False, False, 0)
+            self.pinned_children.append(b)
 
         self.sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         self.sep.set_margin_start(5); self.sep.set_margin_end(5)
@@ -472,6 +475,8 @@ class Dock(Gtk.Window):
 
         self.visible_now = True
         self.hide_timer = 0
+        # 默认常显（用户要求：胶囊始终在屏幕正下方、居中对称）；需要自动隐藏可在 dock.json 里设 autohide=true
+        self.autohide = bool(L.load_json("dock.json", {}).get("autohide", False))
         self.thumb = None
         self.thumb_timer = 0
         self.more_btn = None
@@ -499,6 +504,13 @@ class Dock(Gtk.Window):
                 "org.xfce.mousepad.desktop", "mousepad.desktop",
                 "org.gnome.TextEditor.desktop"]
         out = []
+        extra = L.load_json("dock.json", {}).get("pinned", [])
+        if extra:
+            for a in self.apps:
+                cls = (a.get("_generic") or os.path.basename(os.path.splitext(a.get("_path") or "")[0])).lower()
+                if cls in extra or a.get("StartupWMClass", "").lower() in extra:
+                    if a not in out:
+                        out.append(a)
         for w in want:
             for a in self.apps:
                 if a.get("_path") and os.path.basename(a["_path"]) == w:
@@ -690,10 +702,11 @@ class Dock(Gtk.Window):
             short = title[:16] if len(title) <= 16 else title[:15] + "…"
             b = self.win_buttons.get(wid)
             if b is None:
-                b = Gtk.Button(label=short)
+                b = Gtk.Button()
                 b.set_relief(Gtk.ReliefStyle.NONE)
                 b.get_style_context().add_class("winbtn")
-                # 悬停已用缩略图卡片说明操作，不再设 tooltip 以免遮挡卡片
+                b.set_tooltip_text(title)
+                self.set_win_icon(b, wid)
                 b.connect("clicked", lambda w, i=wid: sh("wmctrl -i -a " + i))
                 b.connect("button-press-event", self.win_button_event, wid)
                 b.connect("enter-notify-event", self.win_hover_on, wid)
@@ -702,9 +715,6 @@ class Dock(Gtk.Window):
                 self.winbox.pack_start(b, False, False, 0)
                 self.win_buttons[wid] = b
                 changed = True
-            elif b.get_label() != short:
-                b.set_label(short)
-                pass
         # 关掉的窗口必须整颗移除，胶囊才会跟着变短
         for wid in list(self.win_buttons):
             if wid not in keep:
@@ -745,6 +755,59 @@ class Dock(Gtk.Window):
             self.box.queue_resize()
             GLib.idle_add(self.place)
         return True
+
+    def win_class(self, wid):
+        try:
+            out = sh("xprop -id %s WM_CLASS 2>/dev/null" % wid)
+        except Exception:
+            return ""
+        if "=" not in out:
+            return ""
+        v = out.split("=", 1)[1]
+        parts = [x.strip().strip('"') for x in v.split(",") if x.strip()]
+        return parts[-1].lower() if parts else ""
+
+    def set_win_icon(self, btn, wid):
+        """胶囊里的窗口按钮显示应用图标，不显示窗口标题文字。"""
+        cls = self.win_class(wid)
+        px = None
+        for name in (cls, cls + "-symbolic", "application-x-executable"):
+            if not name:
+                continue
+            px = L.icon_pix(name, 26)
+            if px:
+                break
+        if px:
+            btn.set_image(Gtk.Image.new_from_pixbuf(px))
+        else:
+            btn.set_label((cls[:2] or "窗"))
+
+    def pin_window(self, wid):
+        """右键把当前窗口对应的应用固定到胶囊（写 dock.json 的 pinned 列表）。"""
+        cls = self.win_class(wid)
+        data = L.load_json("dock.json", {})
+        cur = data.get("pinned", [])
+        key = cls or ("win:" + wid)
+        if key in cur:
+            cur.remove(key)
+        else:
+            cur.append(key)
+        data["pinned"] = cur
+        L.save_json("dock.json", data)
+        GLib.timeout_add(300, self.rebuild_pinned)
+
+    def rebuild_pinned(self):
+        for c in list(self.pinned_children):
+            self.box.remove(c)
+        self.pinned_children = []
+        for a in self.pinned():
+            b = self.app_btn(a)
+            b.show()
+            self.box.pack_start(b, False, False, 0)
+            self.box.reorder_child(b, 2 + len(self.pinned_children))
+            self.pinned_children.append(b)
+        GLib.idle_add(self.place)
+        return False
 
     def show_more(self, *_a):
         # 再点一次 +N 就收起
@@ -853,6 +916,10 @@ class Dock(Gtk.Window):
                 it = Gtk.MenuItem(label=label)
                 it.connect("activate", lambda _w, c=cmd: (L.spawn(c), GLib.timeout_add(400, self.refresh_windows)))
                 m.append(it)
+            it = Gtk.MenuItem(label="固定到胶囊（右键可取消）")
+            it.connect("activate", lambda _w: self.pin_window(wid))
+            m.append(Gtk.SeparatorMenuItem())
+            m.append(it)
             m.show_all()
             m.popup_at_pointer(e)
             return True
@@ -868,6 +935,7 @@ class Dock(Gtk.Window):
         if alloc.width > 1 and (abs(alloc.width - w) > 1 or abs(alloc.height - h) > 1):
             self.resize(w, h)
             GLib.timeout_add(120, self._redraw_after_resize)
+            GLib.timeout_add(130, self.place)
         x = max(0, (W - w) // 2)
         y = (H - h - 10) if self.visible_now else (H + 8)
         pos = self.get_position()
@@ -877,6 +945,8 @@ class Dock(Gtk.Window):
 
     def _on_map(self, *a):
         self._kick()
+        for d in (60, 200, 500, 1200, 2500):
+            GLib.timeout_add(d, self.place)
         return False
 
     def _kick(self):
@@ -892,6 +962,26 @@ class Dock(Gtk.Window):
             pass
         return False
 
+    def _ensure_pos(self):
+        try:
+            W, H = self.get_screen().get_width(), self.get_screen().get_height()
+            req = self.get_preferred_size()[1]
+            w, h = max(req.width, 240), max(req.height, 60)
+            tx = max(0, (W - w) // 2)
+            ty = (H - h - 10) if self.visible_now else (H + 8)
+            pos = self.get_position()
+            if pos != (tx, ty):
+                self.move(tx, ty)
+                gd = self.get_window()
+                if gd is not None and self.get_position() != (tx, ty):
+                    try:
+                        gd.move(tx, ty)
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return True
+
     def _redraw_after_resize(self):
         self.queue_draw()
         if self.thumb is not None:
@@ -900,6 +990,9 @@ class Dock(Gtk.Window):
 
     def bootstrap(self):
         self.place()
+        GLib.timeout_add(1500, self._ensure_pos)
+        GLib.timeout_add_seconds(3, self._ensure_pos)
+        GLib.timeout_add_seconds(1, self.pointer_watch)
         GLib.timeout_add(800, self.place)
         GLib.timeout_add(2500, self.refresh_windows)
         GLib.timeout_add(400, self.check_cmd)
@@ -924,7 +1017,44 @@ class Dock(Gtk.Window):
         except Exception:
             return None
 
+    def _fs_state(self):
+        """当前活动窗口是否全屏（全屏看视频/演示时胶囊要自动让位）"""
+        try:
+            act = subprocess.run("xprop -root _NET_ACTIVE_WINDOW",
+                                 shell=True, capture_output=True, text=True).stdout
+            wid = act.strip().split()[-1]
+            if not wid.startswith("0x") or wid == "0x0":
+                return False
+            st = subprocess.run("xprop -id %s _NET_WM_STATE" % wid,
+                                shell=True, capture_output=True, text=True).stdout
+            return "_NET_WM_STATE_FULLSCREEN" in st
+        except Exception:
+            return False
+
     def pointer_watch(self):
+        # 锁屏时不打扰：/tmp/avery.lock 存在就藏起来
+        if os.path.exists("/tmp/avery.lock"):
+            if self.visible_now:
+                self.visible_now = False
+                self.place()
+            return True
+        # 全屏优先：全屏时一律隐藏，退出全屏自动回来
+        self._fs_tick = getattr(self, "_fs_tick", 0) + 1
+        if self._fs_tick % 6 == 1:
+            fs = self._fs_state()
+        else:
+            fs = getattr(self, "_fs", False)
+        self._fs = fs
+        if fs:
+            if self.visible_now:
+                self.visible_now = False
+                self.place()
+            return True
+        if not getattr(self, "autohide", False):
+            if not self.visible_now:
+                self.visible_now = True
+                self.place()
+            return True
         p = self._ptr()
         if not p:
             return True
@@ -948,6 +1078,8 @@ class Dock(Gtk.Window):
 
     def maybe_hide(self):
         self.hide_timer = 0
+        if not getattr(self, "autohide", False):
+            return False
         if self.launcher or self.always:
             return False
         p = self._ptr()

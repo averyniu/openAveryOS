@@ -4,7 +4,7 @@
 
 作者：**牛宗瀚Avery**
 许可：**GNU General Public License v3.0 or later（GPL-3.0-or-later）**
-官方仓库：`https://github.com/<你的 GitHub 用户名>/openAveryOS`（发布时把这里换成真实地址）
+官方仓库：`https://github.com/OWNER/openAveryOS`　　商业授权联系：`avery@openaveryos.dev`（发布前把 OWNER 换成真实账号）
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
 > **必须以相同协议开源**，并保留作者署名与许可证全文。

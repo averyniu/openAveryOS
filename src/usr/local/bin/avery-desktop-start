@@ -1,0 +1,70 @@
+#!/bin/bash
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# avery-desktop-start —— openAveryOS 桌面会话入口（lightdm 会话 avery 的 Exec）
+#
+# 为什么不再依赖 xfce4-session 的 autostart：实测在 QEMU/部分显卡环境里
+# xfce4-session 只拉起 xfwm4/Thunar，/etc/xdg/autostart 里的桌面(xfdesktop)
+# 与胶囊任务栏(avery-dock)完全不执行 —— 表现就是"纯色背景、没壁纸没图标没胶囊"。
+# 这里改成显式按顺序启动，并全程写日志 /tmp/avery-session.log，便于定位。
+export DISPLAY="${DISPLAY:-:0}"
+# 语言/输入法等环境变量复用既有脚本（POSIX sh）
+[ -f /usr/local/bin/avery-session ] && . /usr/local/bin/avery-session
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_SESSION_DESKTOP=avery
+export XDG_SESSION_TYPE=x11
+
+LOG=/tmp/avery-session.log
+: >"$LOG" 2>/dev/null || LOG=/dev/null
+say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>&1; }
+say "start DISPLAY=$DISPLAY"
+
+# xfwm4 需要这个会话目录，缺了会报 "Unable to create session dir" 并影响窗口管理
+mkdir -p "$HOME/.cache/sessions" "$HOME/.local/share/avery" 2>/dev/null
+
+# 1) 设置服务（主题/字体）
+xfsettingsd >>"$LOG" 2>&1 & say "xfsettingsd $!"
+
+# 2) 窗口管理器（锁屏窗口需要它来做全屏/置顶）
+xfwm4 --replace >>"$LOG" 2>&1 & say "xfwm4 $!"
+sleep 1
+
+# 3) 桌面（图标 + 壁纸）—— 用守护循环拉起，退出即重试（部分环境下 xfdesktop 首次会秒退）
+( i=0
+  while [ $i -lt 40 ]; do
+    xfdesktop --disable-wm-check >>"$LOG" 2>&1
+    say "xfdesktop exited rc=$? retry=$i"
+    sleep 1
+    i=$((i+1))
+  done ) &
+say "xfdesktop supervisor $!"
+
+# 4) 统一配置（壁纸/主题/关合成/快捷键/给胶囊留边距）
+setsid /usr/local/bin/avery-tune >>"$LOG" 2>&1 & say "avery-tune"
+setsid /usr/local/bin/avery-shortcuts >>"$LOG" 2>&1 & say "shortcuts"
+setsid /usr/local/bin/avery-trust-desktop >>"$LOG" 2>&1 & say "trust-desktop"
+
+# 5) 桌面兜底守护（壁纸直接画根窗口 + xfdesktop 保活）
+setsid /usr/local/bin/avery-desktop-guard >>"$LOG" 2>&1 & say "desktop-guard"
+
+# 6) 胶囊任务栏（脚本内置守护循环）
+setsid /usr/local/bin/avery-dock-run >>"$LOG" 2>&1 & say "dock-run"
+
+# 7) 通知/电源/声音托盘
+command -v xfce4-notifyd >/dev/null 2>&1 && { xfce4-notifyd >>"$LOG" 2>&1 & say "notifyd"; }
+command -v xfce4-power-manager >/dev/null 2>&1 && { xfce4-power-manager >>"$LOG" 2>&1 & say "power"; }
+command -v xfce4-volumed-pulse >/dev/null 2>&1 && { xfce4-volumed-pulse >>"$LOG" 2>&1 & say "volumed"; }
+
+# 8) 开机锁屏：默认无密码回车/点击即进；在设置里设过密码就要输密码
+if [ -x /usr/local/bin/avery-lock-at-boot ]; then
+    sleep 1
+    say "lock enter"
+    /usr/local/bin/avery-lock-at-boot >>"$LOG" 2>&1
+    say "lock released rc=$?"
+fi
+
+say "session ready"
+# lightdm 会话进程要一直活着
+while pgrep -x xfwm4 >/dev/null 2>&1; do sleep 5; done
+say "wm gone, exit"
