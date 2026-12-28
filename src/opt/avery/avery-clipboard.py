@@ -37,7 +37,7 @@ class ClipWin(Gtk.Window):
         self.add(box)
 
         head = Gtk.Box(spacing=8)
-        title = Gtk.Label(label="剪贴板历史（最多 40 条）")
+        title = Gtk.Label(label="剪贴板历史（后台守护已常驻记录，最多 40 条）")
         title.set_xalign(0)
         head.pack_start(title, True, True, 0)
         bclr = Gtk.Button(label="清空")

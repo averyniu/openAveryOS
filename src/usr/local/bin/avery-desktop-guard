@@ -27,6 +27,7 @@ fi
 command -v avery-trust-desktop >/dev/null 2>&1 && avery-trust-desktop >/dev/null 2>&1
 
 paintroot() {
+  [ -f /tmp/avery.lock ] && return 0
   [ -f "$WALL" ] || return 0
   display -window root "$WALL" >/dev/null 2>&1
   command -v xsetroot >/dev/null 2>&1 && xsetroot -solid "#151a2e" >/dev/null 2>&1

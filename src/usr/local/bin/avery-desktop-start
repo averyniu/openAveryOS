@@ -17,7 +17,7 @@ export XDG_SESSION_TYPE=x11
 
 LOG=/tmp/avery-session.log
 : >"$LOG" 2>/dev/null || LOG=/dev/null
-say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>&1; }
+say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>&1; echo "[desktop $(date +%H:%M:%S)] $*" >/dev/ttyS0 2>/dev/null || true; }
 say "start DISPLAY=$DISPLAY"
 
 # xfwm4 需要这个会话目录，缺了会报 "Unable to create session dir" 并影响窗口管理
@@ -50,6 +50,8 @@ setsid /usr/local/bin/avery-desktop-guard >>"$LOG" 2>&1 & say "desktop-guard"
 
 # 6) 胶囊任务栏（脚本内置守护循环）
 setsid /usr/local/bin/avery-dock-run >>"$LOG" 2>&1 & say "dock-run"
+# 剪贴板历史守护（常驻轮询系统剪贴板，窗口不用开着）
+setsid /usr/local/bin/avery-clipd >>"$LOG" 2>&1 & say "clipd"
 
 # 7) 通知/电源/声音托盘
 command -v xfce4-notifyd >/dev/null 2>&1 && { xfce4-notifyd >>"$LOG" 2>&1 & say "notifyd"; }
@@ -60,7 +62,8 @@ command -v xfce4-volumed-pulse >/dev/null 2>&1 && { xfce4-volumed-pulse >>"$LOG"
 if [ -x /usr/local/bin/avery-lock-at-boot ]; then
     sleep 1
     say "lock enter"
-    /usr/local/bin/avery-lock-at-boot >>"$LOG" 2>&1
+    timeline_start=$(date +%s)
+    timeout 30 /usr/local/bin/avery-lock-at-boot >>"$LOG" 2>&1
     say "lock released rc=$?"
 fi
 

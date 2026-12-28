@@ -1,11 +1,53 @@
 #!/bin/bash
 # Copyright (c) 2026 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 进桌面后先显示 Avery 自绘锁屏页（默认无密码：回车立即进入，否则 2.5 秒自动进入；
-# 在设置里设过密码则要求输入密码）。画面由根窗口承载，不依赖全屏 GTK 窗口。
-for i in $(seq 1 30); do
-    [ -n "$DISPLAY" ] && break
-    sleep 0.3
+# 开机锁屏页（纯 shell，最稳）：显示预置锁屏图 4 秒后自动进桌面。
+#
+# 为什么不在这里做密码输入：开机密码由 lightdm-greeter + PAM 校验（设密码后
+# /etc/lightdm/lightdm.conf.d/60-avery-autologin.conf 会关掉自动登录），
+# 这里只负责"开机第一屏的观感"，出任何问题都不能把人挡在桌面外面。
+DISPLAY="${DISPLAY:-:0}"
+export DISPLAY
+
+BG=/usr/share/backgrounds
+if [ -f /var/lib/avery/pass-set ]; then
+    IMG="$BG/avery-lock-authed.jpg"
+else
+    IMG="$BG/avery-lock-nopw.jpg"
+fi
+[ -f "$IMG" ] || IMG="$BG/avery-wallpaper.png"
+WALL="$BG/avery-wallpaper.png"
+
+# 等桌面（xfdesktop）起来，否则设了壁纸没人画
+for _ in $(seq 1 24); do
+    pgrep -x xfdesktop >/dev/null 2>&1 && break
+    sleep 0.5
 done
-sleep 3
-exec timeout 1800 python3 /opt/avery/avery-lockscreen.py
+
+set_wall() {
+    for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/(image-path|last-image)$'); do
+        timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s "$1" >/dev/null 2>&1
+    done
+    for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/image-show$'); do
+        timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s true >/dev/null 2>&1
+    done
+    timeout 5 xfdesktop --reload >/dev/null 2>&1 &
+}
+
+touch /tmp/avery.lock 2>/dev/null
+set_wall "$IMG"
+# 兜底：xfdesktop 不提交壁纸时，直接把图铺到根窗口
+DPY_PID=""
+if command -v display >/dev/null 2>&1; then
+    display -window root "$IMG" >/dev/null 2>&1 &
+    DPY_PID=$!
+fi
+
+echo "[lock] shown $IMG" >/dev/ttyS0 2>/dev/null
+sleep 4
+
+if [ -n "$DPY_PID" ]; then kill "$DPY_PID" 2>/dev/null; fi
+rm -f /tmp/avery.lock 2>/dev/null
+set_wall "$WALL"
+echo "[lock] released" >/dev/ttyS0 2>/dev/null
+exit 0

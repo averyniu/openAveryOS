@@ -16,7 +16,7 @@ import os, sys, time, subprocess
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, GLib, Gdk
 
 # cairo 枚举固定值（不 import cairo 也可用）
 CAP_ROUND = 1
@@ -351,8 +351,27 @@ class Whiteboard(Gtk.Window):
     def toggle_full(self):
         if self.is_fullscreen():
             self.unfullscreen()
+            GLib.timeout_add(300, self._force_redraw)
         else:
             self.fullscreen()
+            # 无合成器的 X 会话里，全屏窗口首帧有时不提交（屏幕空白）。
+            # 分几个时间点强制重绘 + 抖动尺寸，促使服务器真正画出来。
+            for d in (150, 400, 900, 1600):
+                GLib.timeout_add(d, self._force_redraw)
+
+    def _force_redraw(self):
+        try:
+            self.queue_draw()
+            self.area.queue_draw()
+            gd = self.get_window()
+            if gd is not None:
+                gd.process_updates(True)
+            a = self.area.get_window()
+            if a is not None:
+                a.process_updates(True)
+        except Exception:
+            pass
+        return False
 
     # ---------------------------------------------------------------- export
     def render_page(self, page, path):
@@ -373,7 +392,8 @@ class Whiteboard(Gtk.Window):
         d = Gtk.FileChooserDialog(title="保存当前页", parent=self, action=Gtk.FileChooserAction.SAVE)
         d.add_buttons("取消", Gtk.ResponseType.CANCEL, "保存", Gtk.ResponseType.OK)
         d.set_current_name("白板-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
-        d.set_current_folder(os.path.expanduser("~"))
+        pics = os.path.expanduser("~/图片")
+        d.set_current_folder(pics if os.path.isdir(pics) else os.path.expanduser("~"))
         if d.run() == Gtk.ResponseType.OK:
             try:
                 self.render_page(self.page(), d.get_filename())

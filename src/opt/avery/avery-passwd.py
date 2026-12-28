@@ -8,12 +8,44 @@
   · 未设密码 —— 开机自动登录，进桌面后先显示锁屏页，回车或点击即可进入（无人值守也方便）
   · 已设密码 —— 关闭自动登录，开机必须输入密码；锁屏同样需要密码
 """
-import os, subprocess, gi
+import os
+import subprocess
+import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
 CONF = "/etc/lightdm/lightdm.conf.d/60-avery-autologin.conf"
 USER = "avery"
+
+def chpasswd(user, pw):
+    """把 user:pw 从标准输入交给 chpasswd。
+
+    绝不把密码拼进 shell 字符串：密码里的单引号、$( )、反引号、分号都会被
+    当成命令执行（命令注入），所以统一走 stdin + argv 列表。
+    """
+    if not pw or len(pw) > 128:
+        class R:
+            returncode = 2
+            stdout = ""
+            stderr = "密码为空或过长"
+        return R()
+    if "\n" in pw or ":" in pw:
+        class R2:
+            returncode = 2
+            stdout = ""
+            stderr = "密码不能包含换行或冒号"
+        return R2()
+    try:
+        return subprocess.run(["sudo", "-n", "chpasswd"],
+                              input=("%s:%s\n" % (user, pw)).encode(),
+                              capture_output=True, timeout=20)
+    except Exception as e:
+        class R3:
+            returncode = 1
+            stdout = ""
+            stderr = str(e)
+        return R3()
+
 
 
 def sh(cmd):
@@ -95,8 +127,9 @@ class Win(Gtk.Window):
             elif p1 != p2:
                 self.msg.set_text("两次输入不一致。")
             else:
-                r = sh("echo '%s:%s' | sudo -n chpasswd" % (USER, p1))
+                r = chpasswd(USER, p1)
                 if r.returncode == 0:
+                    sh("sudo -n /usr/local/bin/avery-root pass-set on")
                     set_autologin(False)
                     self.msg.set_text("已设置密码，并关闭了自动登录。下次开机需要输入密码。")
                 else:
@@ -107,6 +140,7 @@ class Win(Gtk.Window):
     def clear(self, *_a):
         r = sh("sudo -n passwd -d %s" % USER)
         if r.returncode == 0:
+            sh("sudo -n /usr/local/bin/avery-root pass-set off")
             set_autologin(True)
             self.msg.set_text("已清除密码，恢复开机直接进入。")
         else:

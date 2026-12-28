@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Avery 剪贴板历史守护进程（常驻）。
+
+为什么单独做一个守护：GTK 的 owner-change 事件只有"本进程拥有的剪贴板被替换"时
+才可靠，窗口一关就再也收不到别的程序的复制内容。所以这里用 request_text 每 1.2 秒
+轮询一次系统剪贴板（异步，不会卡界面），变化就写进历史文件，供 avery-clipboard
+展示与回填。
+"""
+import os
+import json
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+DATA = os.path.expanduser("~/.config/avery/clipboard.json")
+MAX = 40
+
+
+def load():
+    try:
+        with open(DATA) as f:
+            return json.load(f)
+    except Exception:
+        return []
+
+
+def save(items):
+    try:
+        os.makedirs(os.path.dirname(DATA), exist_ok=True)
+        tmp = DATA + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(items[:MAX], f, ensure_ascii=False, indent=1)
+        os.replace(tmp, DATA)
+    except Exception:
+        pass
+
+
+class Clipd:
+    def __init__(self):
+        self.items = load()
+        self.last = self.items[0].get("t") if self.items else None
+        self.clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        self.busy = False
+        GLib.timeout_add(1500, self.poll)
+
+    def poll(self):
+        if not self.busy:
+            self.busy = True
+            try:
+                self.clip.request_text(self._got)
+            except Exception:
+                self.busy = False
+        return True
+
+    def _got(self, _clip, text, _data=None):
+        self.busy = False
+        try:
+            if not text:
+                return
+            if len(text.strip()) < 2 or len(text) > 20000:
+                return
+            if text == self.last:
+                return
+            self.last = text
+            self.items.insert(0, {"t": text, "ts": int(time.time())})
+            self.items = self.items[:MAX]
+            save(self.items)
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    Clipd()
+    Gtk.main()

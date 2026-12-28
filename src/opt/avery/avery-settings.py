@@ -585,7 +585,7 @@ class Win(Gtk.Window):
         p = "/usr/share/backgrounds/" + name
         for k in sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image").splitlines():
             sh("xfconf-query -c xfce4-desktop -p '%s' -s '%s'" % (k, p))
-        sh("xfdesktop --reload 2>/dev/null || pkill -USR1 -x xfdesktop")
+        sh("xfdesktop --reload")
         self.toast("壁纸已应用")
 
     def apply_theme(self):
@@ -601,7 +601,7 @@ class Win(Gtk.Window):
     def toggle_trash(self, on):
         sh("xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash "
            "-n -t bool -s %s" % ("true" if on else "false"))
-        sh("pkill -USR1 -x xfdesktop")
+        sh("xfdesktop --reload")
 
     def toggle_desktop_icon(self, on, fname):
         p = os.path.expanduser("~/Desktop/" + fname)
@@ -612,7 +612,7 @@ class Win(Gtk.Window):
         else:
             if os.path.exists(p):
                 os.replace(p, h)
-        sh("pkill -USR1 -x xfdesktop")
+        sh("xfdesktop --reload")
 
     def page_display(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -643,31 +643,37 @@ class Win(Gtk.Window):
             self.res_combo.set_active(len(uniq) - 1)
         c.pack_start(self.kv("分辨率（%s）" % (self.out_name or "-"), self.res_combo), False, False, 0)
 
-        # 刷新率
-        self.rate_combo = Gtk.ComboBoxText()
-        rates = []
+        # 刷新率：按 xrandr 解析「每个模式各自支持的刷新率」，切分辨率时联动重建，
+        # 避免把 A 模式的刷新率用到 B 模式上（xrandr 会直接报错）
+        self.mode_rates = {}
+        cur_rate = ""
+        cur_mode = ""
         try:
-            txt = sh("xrandr --query | grep -A1 ' connected' | head -8")
-            cur_rate = ""
-            for line in txt.splitlines():
-                if "*" in line:
-                    for tok in line.split():
-                        if tok.endswith("*") and re.match(r"^[\d.]+\*", tok):
-                            cur_rate = tok.replace("*", "")
-                if re.match(r"^\s+\d+x\d+", line):
-                    for tok in line.split():
-                        r0 = tok.replace("*", "").replace("+", "")
-                        if re.match(r"^[\d.]+$", r0) and r0 not in rates:
-                            rates.append(r0)
-            rates.sort(key=float, reverse=True)
-            for r in rates:
-                self.rate_combo.append_text(r + " Hz")
-            if cur_rate and cur_rate in rates:
-                self.rate_combo.set_active(rates.index(cur_rate))
-            elif rates:
-                self.rate_combo.set_active(0)
+            for line in sh("xrandr --query").splitlines():
+                if " connected" in line:
+                    continue
+                mm = re.match(r"^\s+(\d+x\d+)\s+(.*)$", line)
+                if mm:
+                    m = mm.group(1)
+                    rr = []
+                    for tok in mm.group(2).split():
+                        raw = tok.replace("*", "").replace("+", "")
+                        if re.match(r"^[\d.]+$", raw):
+                            if raw not in rr:
+                                rr.append(raw)
+                            if "*" in tok and m == self.res_combo.get_active_text():
+                                cur_rate = raw
+                    if rr:
+                        rr.sort(key=float, reverse=True)
+                        self.mode_rates[m] = rr
+                    cur_mode = m
         except Exception:
             pass
+        self.rate_combo = Gtk.ComboBoxText()
+        self.res_combo.connect("changed", self.rebuild_rates)
+        self.rebuild_rates()
+        if cur_rate:
+            self.select_rate(cur_rate)
         c.pack_start(self.kv("刷新率", self.rate_combo), False, False, 0)
 
         self.scale_combo = Gtk.ComboBoxText()
@@ -704,6 +710,12 @@ class Win(Gtk.Window):
         gl = sh("glxinfo -B 2>/dev/null | grep -i 'OpenGL renderer'").strip()
         g.pack_start(self.info("当前渲染器：%s" % (gl.split(":", 1)[1].strip() if ":" in gl else "未知（未装 glxinfo）")),
                      False, False, 0)
+        g.pack_start(self.info("合成器状态：%s · Xorg 驱动：%s"
+                               % ("已开启" if self.comp_sw.get_active() else "已关闭",
+                                  (sh("grep -ho 'Driver.*' /var/log/Xorg.0.log 2>/dev/null | head -1")
+                                   or "未知").strip())),
+                     False, False, 0)
+        g.pack_start(self.btn("恢复默认显示（xrandr --auto）", self.reset_display), False, False, 0)
         box.pack_start(g, False, False, 0)
         return box
 
@@ -718,11 +730,41 @@ class Win(Gtk.Window):
         on = "true" if sw.get_active() else "false"
         sh("xfconf-query -c xfwm4 -p /general/vsync -n -t bool -s %s" % on)
         sh("xfconf-query -c xfwm4 -p /general/vsync -t bool -s %s" % on)
+        # vsync 是 xfwm4 启动时读取的，必须重载窗口管理器才能生效
+        sh("xfwm4 --replace >/dev/null 2>&1 &")
         self.toast("垂直同步已%s" % ("开启" if sw.get_active() else "关闭"))
+
+    def rebuild_rates(self, *_a):
+        """分辨率变更后重建刷新率候选项，并默认选当前/最高那档。"""
+        mode = self.res_combo.get_active_text()
+        self.rate_combo.remove_all()
+        rr = self.mode_rates.get(mode) or []
+        if not rr:
+            rr = sorted({r for v in self.mode_rates.values() for r in v}, key=float, reverse=True)
+        for r in rr:
+            self.rate_combo.append_text(r + " Hz")
+        if rr:
+            self.rate_combo.set_active(0)
+
+    def select_rate(self, rate):
+        txt = rate + " Hz"
+        model = self.rate_combo.get_model()
+        for i in range(model.iter_n_children(None)):
+            if model[i][0] == txt:
+                self.rate_combo.set_active(i)
+                return
+
+    def reset_display(self, *_a):
+        sh("xrandr --auto", 15)
+        sh("xrandr --output %s --brightness 1.0" % self.out_name if self.out_name else "true")
+        self.toast("已恢复默认显示设置")
 
     def apply_display(self):
         mode = self.res_combo.get_active_text()
         rate = (self.rate_combo.get_active_text() or "").replace(" Hz", "").strip()
+        if rate and mode and self.mode_rates.get(mode) and rate not in self.mode_rates[mode]:
+            self.toast("该分辨率不支持 %s Hz，已改用支持的最高刷新率" % rate)
+            rate = self.mode_rates[mode][0]
         if self.out_name and mode:
             if rate:
                 sh("xrandr --output %s --mode %s --rate %s" % (self.out_name, mode, rate), 15)
@@ -1285,7 +1327,7 @@ class Win(Gtk.Window):
 
     def empty_trash(self):
         sh("rm -rf ~/.local/share/Trash/files/* ~/.local/share/Trash/info/* 2>/dev/null")
-        sh("pkill -USR1 -x xfdesktop")
+        sh("xfdesktop --reload")
         self.toast("回收站已清空")
 
     def scan_du(self):

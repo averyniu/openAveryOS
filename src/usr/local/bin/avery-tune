@@ -43,7 +43,7 @@ x xfce4-desktop /desktop-icons/file-icons/show-home bool false
 x xfce4-desktop /desktop-icons/file-icons/show-trash bool false
 x xfce4-desktop /desktop-icons/file-icons/show-removable bool false
 x xfce4-desktop /desktop-icons/file-icons/show-network-removables bool false
-pkill -USR1 -x xfdesktop >/dev/null 2>&1 || true
+xfdesktop --reload >/dev/null 2>&1 || true
 
 # ---- 壁纸：枚举所有显示器/工作区（不同环境显示器名不一样，写死 monitor0 会不生效）
 WP=/usr/share/backgrounds/avery-wallpaper.png
@@ -122,7 +122,7 @@ wall_retry() {
         xfconf-query -c xfce4-desktop -p "$k" -s /usr/share/backgrounds/avery-wallpaper.png 2>/dev/null || true
       done
       xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -s false 2>/dev/null || true
-      pkill -USR1 xfdesktop 2>/dev/null || true
+      xfdesktop --reload >/dev/null 2>&1 || true
       return 0
     fi
     sleep 1; i=$((i+1))

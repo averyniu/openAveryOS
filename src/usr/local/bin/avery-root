@@ -56,6 +56,47 @@ EOF
     echo "== zram =="; zramctl 2>/dev/null; echo "== swap =="; swapon --show 2>/dev/null
     ;;
   # ---------------- v14：用户 / 时间 / 存储 / 软件包 ----------------
+
+  # ---------------- 密码状态（锁屏据此判断是否要密码） ----------------
+  pass-set)
+    # on: 打标记；off: 删标记。标记文件 0644，任何用户可读，但只有 root 能改。
+    case "${1:-off}" in
+      on)
+        mkdir -p /var/lib/avery
+        printf '1\n' > /var/lib/avery/pass-set
+        chmod 0644 /var/lib/avery/pass-set
+        echo "pass-set on"
+        ;;
+      *)
+        rm -f /var/lib/avery/pass-set
+        echo "pass-set off"
+        ;;
+    esac
+    ;;
+  check-password)
+    # 从标准输入读明文密码，用 /etc/shadow 里的哈希比对（crypt）。
+    # 不经过 shell 拼接、不回显、不写日志。
+    user="${1:-avery}"
+    shift 2>/dev/null || true
+    /usr/bin/python3 - "$user" <<'PYEOF'
+import crypt, sys
+u = sys.argv[1]
+pw = sys.stdin.readline().rstrip("\n")
+h = ""
+try:
+    with open("/etc/shadow") as f:
+        for line in f:
+            if line.startswith(u + ":"):
+                h = line.split(":")[1]
+                break
+except Exception:
+    sys.exit(3)
+if not h or h[0] in "!*":
+    sys.exit(4)          # 没有密码
+ok = crypt.crypt(pw, h) == h
+sys.exit(0 if ok else 1)
+PYEOF
+    ;;
   set-password)
     # 密码走标准输入，不出现在 ps 与命令历史里
     user="${1:-avery}"
