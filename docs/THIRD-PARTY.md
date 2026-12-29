@@ -1,10 +1,10 @@
 # 第三方依赖与许可证审计
 
-审计时间：2026-12-26　　审计人：牛宗瀚Avery　　范围：本仓库 `src/` 全部文件 + 基座系统包清单
+审计时间：2026-12-30（openAveryOS 7 发布复审）　　审计人：牛宗瀚Avery　　范围：本仓库 `src/` 全部文件 + 基座系统包清单
 
 ## 一、结论（先说结果）
 
-1. **本仓库 `src/` 目录下没有任何第三方源码**。106 个文件（其中 68 个源码文件）全部为本项目原创，版权归牛宗瀚Avery，许可 GPL-3.0-or-later。
+1. **本仓库 `src/` 目录下没有任何第三方源码**。164 个文件（其中 121 个源码/配置文件）全部为本项目原创，版权归牛宗瀚Avery，许可 GPL-3.0-or-later。
 2. 基座系统使用的是发行版仓库里的**独立软件包**（GTK、Xfce、fcitx5、ImageMagick…），
    以"聚合分发"方式共存，本项目**不修改、不静态链接、不内联**它们的源码，因此各自保持原有许可。
 3. 宽松许可（MIT / BSD / Apache-2.0）的组件**可以**并入 GPL 项目，不冲突；
@@ -51,3 +51,19 @@
 
 系统界面不出现上游发行版名称作为品牌；`/etc/os-release` 的品牌字段为 Avery OS。
 上游名称仅在文档中作为"技术基座"事实性说明出现，属于合理使用，不构成商标使用。
+
+## 六、openAveryOS 7 发布复审补充
+
+| 依赖 | 许可 | 结论 |
+|---|---|---|
+| PyGObject（GTK3 Python 绑定） | LGPL-2.1+ | 动态链接调用，本项目按 GPL 分发，兼容 |
+| GTK3 / GLib / Pango / Cairo | LGPL-2.1+ | 系统库，独立进程调用，兼容 |
+| Xfce4 组件（xfwm4/xfdesktop/thunar/xfce4-notifyd） | GPL-2.0+/LGPL | 作为独立程序被调用，未修改源码，兼容 |
+| fcitx5 | LGPL-2.1+ | 独立守护进程，兼容 |
+| ffmpeg（录屏调用） | LGPL/GPL（视构建） | 以命令行调用，未链接；Ubuntu 版为 GPL 构建，仅调用不构成衍生 |
+| Firefox / LibreOffice / VLC | MPL-2.0 / MPL / GPL | 独立应用，未修改其文件，不触发额外义务 |
+| Python 3.12 / Pillow / numpy | PSF / MIT-CMU / BSD | 宽松许可，可并入 GPL |
+
+**结论**：openAveryOS 7 发布版本未混入 GPL-2.0-only、AGPL 或专有代码；
+宽许可组件（MIT/BSD/Apache/PSF）与 GPL-3.0 兼容；MPL 组件以独立程序形式分发不触发文件级 copyleft。
+如后续引入新第三方代码，须在本文件追加审计行后再合并。
