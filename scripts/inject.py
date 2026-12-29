@@ -4,7 +4,16 @@ SRC = "/home/user/avery/v6"
 FIX = ["usr/local/bin/", "opt/avery/", "etc/xdg/autostart/", "usr/share/applications/",
        "usr/share/avery/", "etc/systemd/system/", "usr/share/doc/avery/",
        "etc/lightdm/lightdm.conf.d/", "etc/lightdm/", "etc/xdg/xfce4/desktop/",
+       "etc/sysctl.d/", "etc/X11/xorg.conf.d/", "etc/xdg/", "etc/fonts/conf.d/",
        "usr/share/backgrounds/", "usr/share/xsessions/"]
+def ensure_dir(path):
+    """逐级建目录（已存在时忽略报错）——否则 write 到不存在的父目录会静默失败。"""
+    cur = ""
+    for part in [x for x in path.strip("/").split("/") if x]:
+        cur += "/" + part
+        subprocess.run(["sudo", "-n", "debugfs", "-w", "-R", "mkdir %s" % cur, IMG],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 def dbg(cmd):
     subprocess.run(["sudo","-n","debugfs","-w","-R",cmd,IMG], check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -19,6 +28,7 @@ for base in FIX:
                 continue
             src = os.path.join(root, f)
             dst = "/" + os.path.relpath(src, SRC)
+            ensure_dir(os.path.dirname(dst))
             dbg("rm %s" % dst)
             dbg("write %s %s" % (src, dst))
             mode = "0100755" if (f.startswith("avery-") or f.endswith(".sh")) else "0100644"

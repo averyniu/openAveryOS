@@ -1,0 +1,42 @@
+#!/bin/sh
+# Copyright (c) 2026 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 一次性系统优化落地：内核参数、字体缓存、默认软件、渲染开关
+# 幂等：重复跑只会重申一遍，不会越跑越糟
+MARK=/var/lib/avery/opt-state
+say() { echo "[opt] $*"; echo "[opt] $*" > /dev/ttyS0 2>/dev/null || true; }
+
+# 1) 内核参数（sysctl.d 在启动时已加载，这里保证免重启也生效）
+if command -v sysctl >/dev/null 2>&1; then
+    sysctl -q -p /etc/sysctl.d/99-avery.conf 2>/dev/null && say "sysctl applied"
+fi
+
+# 2) 字体渲染缓存
+if command -v fc-cache >/dev/null 2>&1; then
+    # 字体缓存放后台：验证机上 fc-cache 很慢，别拖住整个优化流程
+    [ -f /var/lib/avery/font-cache-done ] || ( fc-cache -f >/dev/null 2>&1; : > /var/lib/avery/font-cache-done ) &
+fi
+
+# 3) 图像渲染：确认 Xorg 走 modesetting，并把桌面合成调成低开销
+if command -v xfconf-query >/dev/null 2>&1; then
+    timeout 3 xfconf-query -c xfwm4 -p /general/use_compositing -s true >/dev/null 2>&1
+    timeout 3 xfconf-query -c xfwm4 -p /general/box_move -s false >/dev/null 2>&1
+    timeout 3 xfconf-query -c xfwm4 -p /general/box_resize -s false >/dev/null 2>&1
+    timeout 3 xfconf-query -c xfwm4 -p /general/zoom_desktop -s false >/dev/null 2>&1
+fi
+
+# 4) GTK 渲染：次像素抗锯齿 + 字体 hinting，界面更锐利
+if command -v gsettings >/dev/null 2>&1; then
+    gsettings set org.gnome.desktop.interface font-antialiasing "rgba" 2>/dev/null
+    gsettings set org.gnome.desktop.interface font-hinting "slight" 2>/dev/null
+    gsettings set org.gnome.desktop.interface text-scaling-factor 1.0 2>/dev/null
+fi
+
+# 5) 默认软件：把 mimeapps 落到用户目录，避免首次打开弹"用什么打开"
+if [ -f /etc/xdg/mimeapps.list ] && [ -d "$HOME/.config" ]; then
+    [ -f "$HOME/.config/mimeapps.list" ] || cp /etc/xdg/mimeapps.list "$HOME/.config/mimeapps.list"
+fi
+
+mkdir -p /var/lib/avery 2>/dev/null
+date +%s > "$MARK" 2>/dev/null || true
+say "done"

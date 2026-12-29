@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=控制中心
+Name[en]=Control Center
+Comment=免打扰、护眼模式、深色模式，以及录屏、截屏、计算器、速记等工具
+Exec=avery-control-center
+Icon=/usr/share/avery/cc-icons/cc.png
+Terminal=false
+Categories=System;Settings;Utility;
+Keywords=control;center;开关;免打扰;护眼;深色;录屏;截屏;
+StartupNotify=false

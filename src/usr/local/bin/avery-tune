@@ -168,7 +168,12 @@ xfconf-query -c xfce4-desktop -p /desktop-menu/show -n -t bool -s true >/dev/nul
 # 桌面图标：由我们自己在 ~/Desktop 放快捷方式（此电脑/文件系统/回收站/工具箱），
 # 因此关掉 xfdesktop 自带的 主目录/文件系统/回收站，避免同名图标出现两份。
 for k in show-filesystem show-trash show-home; do
-  xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -n -t bool -s false >/dev/null 2>&1 || true
-  xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -s false >/dev/null 2>&1 || true
+  timeout 3 xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -n -t bool -s false >/dev/null 2>&1 || true
+  timeout 3 xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k -s false >/dev/null 2>&1 || true
+done
+# 复核：把三个开关的实际值打到串口日志，验证机上一眼能看出是否真的关掉了
+for k in show-filesystem show-trash show-home; do
+  v=$(timeout 3 xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/$k 2>/dev/null)
+  echo "[icons] $k=$v" > /dev/ttyS0 2>/dev/null || true
 done
 xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-removable -n -t bool -s false >/dev/null 2>&1 || true

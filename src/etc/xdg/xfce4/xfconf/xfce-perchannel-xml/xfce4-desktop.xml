@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 牛宗瀚Avery · SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- 桌面图标：只用 Avery 自己放的快捷方式，关掉 xfdesktop 自带的主目录/文件系统/回收站，
+     避免同一图标出现两份（系统级默认值，用户级未覆盖时生效） -->
+<channel name="xfce4-desktop" version="1.0">
+  <property name="desktop-icons" type="empty">
+    <property name="file-icons" type="empty">
+      <property name="show-home" type="bool" value="false"/>
+      <property name="show-filesystem" type="bool" value="false"/>
+      <property name="show-trash" type="bool" value="false"/>
+      <property name="show-removable" type="bool" value="false"/>
+      <property name="single-click" type="bool" value="false"/>
+    </property>
+  </property>
+</channel>

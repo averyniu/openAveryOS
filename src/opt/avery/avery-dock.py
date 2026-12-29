@@ -421,6 +421,19 @@ class Dock(Gtk.Window):
                                        self.toggle_launcher, size=32), False, False, 0)
         self.box.pack_start(self.mkbtn("avery-search", t("search"),
                                        self.open_search, size=27), False, False, 0)
+
+        # 控制中心：紧跟搜索，一块面板管所有开关与工具（Ctrl+Alt+C）
+        self.cc_btn = Gtk.Button()
+        self.cc_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.cc_btn.set_tooltip_text("控制中心 · 免打扰/护眼/深色/录屏/截屏/计算器（Ctrl+Alt+C）")
+        try:
+            _px = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                "/usr/share/avery/cc-icons/cc.png", 28, 28, True)
+            self.cc_btn.set_image(Gtk.Image.new_from_pixbuf(_px))
+        except Exception:
+            self.cc_btn.set_label("CC")
+        self.cc_btn.connect("clicked", lambda *a: self.toggle_control_center())
+        self.box.pack_start(self.cc_btn, False, False, 0)
         for a in self.pinned():
             b = self.app_btn(a)
             self.box.pack_start(b, False, False, 0)
@@ -574,6 +587,23 @@ class Dock(Gtk.Window):
 
     def open_settings(self):
         L.spawn("avery-settings")
+
+    def toggle_control_center(self):
+        """已开着就关掉，没开就拉起来——dock 上一个按钮来回切。"""
+        try:
+            rc = subprocess.run(["pgrep", "-f", "avery-control-center.py"],
+                                capture_output=True, text=True, timeout=4)
+            pids = [x for x in rc.stdout.split() if x.strip()]
+        except Exception:
+            pids = []
+        if pids:
+            for pid in pids:
+                try:
+                    os.kill(int(pid), 15)
+                except Exception:
+                    pass
+            return
+        L.spawn("avery-control-center")
 
     def open_taskmgr(self):
         L.spawn("avery-taskmgr")

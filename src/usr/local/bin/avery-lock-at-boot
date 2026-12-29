@@ -35,6 +35,7 @@ set_wall() {
 }
 
 touch /tmp/avery.lock 2>/dev/null
+trap 'rm -f /tmp/avery.lock' EXIT
 set_wall "$IMG"
 # 兜底：xfdesktop 不提交壁纸时，直接把图铺到根窗口
 DPY_PID=""
@@ -48,6 +49,11 @@ sleep 4
 
 if [ -n "$DPY_PID" ]; then kill "$DPY_PID" 2>/dev/null; fi
 rm -f /tmp/avery.lock 2>/dev/null
-set_wall "$WALL"
+# 恢复壁纸：先把图直接铺到根窗口（立刻可见），xfconf 那一路放后台慢慢来，
+# 免得整个脚本被外层 timeout 掐断后桌面停在纯色上
+if command -v display >/dev/null 2>&1; then
+    ( display -window root "$WALL" >/dev/null 2>&1 & )
+fi
+( set_wall "$WALL" ) >/dev/null 2>&1 &
 echo "[lock] released" >/dev/ttyS0 2>/dev/null
 exit 0

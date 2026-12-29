@@ -24,6 +24,8 @@ for c in $(grep -rhoE '\bavery-[a-z0-9]+(-[a-z0-9]+)*' v6/opt/avery v6/usr/local
     avery-app|avery-cat|avery-thumb) continue;;
     avery-autologin|avery-gale|avery-iosched|avery-menu|avery-pointer|avery-touchpad|avery-testpage|avery-index|avery-bg) continue;;
     avery-files|avery-trash|avery-lock|avery-lock-bg|avery-lock-page|avery-wallpaper) continue;;
+    avery-lock-*) continue;;   # 锁屏页图片 avery-lock-pw/nopw/wrong/cool/dots/authed.jpg
+    avery-rec) continue;;      # /tmp/avery-rec.pid 之类运行时文件名，不是命令
   esac
   [ -f "v6/usr/local/bin/$c" ] || [ -f "v6/opt/avery/$c.py" ] || [ -f "v6/opt/avery/$c" ] || bad "命令缺失 $c"
 done

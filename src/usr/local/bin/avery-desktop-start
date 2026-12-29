@@ -42,6 +42,7 @@ say "xfdesktop supervisor $!"
 
 # 4) 统一配置（壁纸/主题/关合成/快捷键/给胶囊留边距）
 setsid /usr/local/bin/avery-tune >>"$LOG" 2>&1 & say "avery-tune"
+timeout 20 /usr/local/bin/avery-opt >>"$LOG" 2>&1 || true
 setsid /usr/local/bin/avery-shortcuts >>"$LOG" 2>&1 & say "shortcuts"
 setsid /usr/local/bin/avery-trust-desktop >>"$LOG" 2>&1 & say "trust-desktop"
 
