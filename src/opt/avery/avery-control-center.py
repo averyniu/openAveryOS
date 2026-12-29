@@ -206,25 +206,39 @@ def _timer_worker(mins):
 REC_PID = os.path.join("/tmp", "avery-rec.pid")
 
 
+def _ffmpeg_rec_pids():
+    rc, o = sh(["pgrep", "-f", "ffmpeg.*x11grab"])
+    return [int(x) for x in o.split() if x.strip().isdigit()]
+
+
 def screenrec():
-    if os.path.exists(REC_PID):
-        try:
-            pid = int(open(REC_PID).read().strip())
-            os.kill(pid, 15)
-        except Exception:
-            pass
+    """开始/结束录屏。结束用 SIGINT 让 ffmpeg 正常写完 moov，避免文件损坏。"""
+    pids = _ffmpeg_rec_pids()
+    if pids:
+        import signal
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGINT)
+            except Exception:
+                pass
+        for _ in range(20):
+            if not _ffmpeg_rec_pids():
+                break
+            import time
+            time.sleep(0.2)
         try:
             os.unlink(REC_PID)
         except Exception:
             pass
-        notify("录屏已停止", "文件保存在 视频 目录")
+        notify("录屏已结束", "文件保存在 视频 目录")
         return
     outdir = os.path.join(HOME, "视频")
     os.makedirs(outdir, exist_ok=True)
     import time
     out = os.path.join(outdir, "Avery录屏-%s.mp4" % time.strftime("%Y%m%d-%H%M%S"))
     p = subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
-                          "-video_size", "1920x1080", "-i", os.environ.get("DISPLAY", ":0") + ".0",
+                          "-video_size", "1920x1080",
+                          "-i", os.environ.get("DISPLAY", ":0") + ".0",
                           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", out],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     open(REC_PID, "w").write(str(p.pid))
@@ -382,8 +396,17 @@ class Window(Gtk.Window):
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.add(outer)
         self.add(sw)
+        # 每 3 秒重读一次开关状态，避免别处改了这里显示不同步
+        GLib.timeout_add_seconds(3, self._tick)
+
         self.connect("destroy", Gtk.main_quit)
         self.connect("key-press-event", self._key)
+
+    def _tick(self):
+        for t in self.tiles:
+            if t.feat.kind == "toggle":
+                t.refresh()
+        return True
 
     def _key(self, _w, ev):
         if ev.keyval == Gdk.KEY_Escape:

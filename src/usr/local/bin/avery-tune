@@ -145,6 +145,8 @@ make_icon "此电脑" "Type=Application" "Name=此电脑" "Comment=分区、设�
   "Exec=avery-computer" "Icon=/usr/share/icons/avery/avery-computer.png" "Terminal=false"
 make_icon "文件系统" "Type=Application" "Name=文件系统" "Comment=浏览整个文件系统" \
   "Exec=thunar /" "Icon=/usr/share/icons/avery/avery-files.png" "Terminal=false"
+make_icon "主文件夹" "Type=Application" "Name=主文件夹" "Comment=文档、下载、图片都在这里" \
+  "Exec=thunar \$HOME" "Icon=user-home" "Terminal=false"
 make_icon "回收站" "Type=Application" "Name=回收站" "Comment=已删除的文件" \
   "Exec=thunar trash:/" "Icon=/usr/share/icons/avery/avery-trash.png" "Terminal=false"
 for f in "$HOME/Desktop"/*.desktop; do [ -e "$f" ] && chmod 755 "$f"; done
