@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 开机锁屏页（纯 shell，最稳）：显示预置锁屏图 4 秒后自动进桌面。
 #

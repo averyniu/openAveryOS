@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 白板 —— 教学 / 开会用的多页画布（原创实现，纯 GTK3，不依赖 pycairo）

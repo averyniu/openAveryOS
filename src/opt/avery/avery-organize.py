@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 智能整理 v6 —— 让 AI（或内置规则）把一堆文件按用途归到子文件夹

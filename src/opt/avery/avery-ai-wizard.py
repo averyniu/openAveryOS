@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery AI 接入向导 —— 不用记 API 文档，选一个服务、粘一个 Key 就能用

@@ -201,11 +201,19 @@ def grid_icon():
     return img
 
 
+def menu_icon():
+    img, d = canvas()
+    for i, y in enumerate((w(76), w(128), w(180))):
+        d.rounded_rectangle([w(56), y - w(11), w(200), y + w(11)],
+                            radius=w(11), fill=ACC if i == 1 else FG)
+    return img
+
+
 ICONS = {
     "dnd": moon, "location": pin, "airplane": plane, "cast": cast, "battery": battery,
     "eye": eye, "dark": dark, "recorder": sound, "stopwatch": stopwatch, "calc": calc,
     "note": note, "screenrec": rec, "keyshare": share, "screenshot": shot,
-    "area": sip, "hotspot": wifi, "clock": timer_clock, "cc": grid_icon,
+    "area": sip, "hotspot": wifi, "clock": timer_clock, "cc": grid_icon, "menu": menu_icon,
 }
 
 

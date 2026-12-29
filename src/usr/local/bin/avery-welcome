@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # 已退役：首次启动的引导统一由 avery-oobe（带进度条的欢迎向导）承担，

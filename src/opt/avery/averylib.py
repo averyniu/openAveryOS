@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""Avery OS 公共模块 v6
+"""openAveryOS 7 公共模块 v6
 - 配置读写（含 AI 完整配置）
 - 中英文案
 - 桌面项解析（带缓存）
@@ -67,7 +67,7 @@ T = {
   "ai_saved": "已保存", "ai_ok": "连接成功", "ai_fail": "连接失败",
   "firewall": "防火墙", "firewall_on": "已开启", "firewall_off": "已关闭", "fw_apply": "切换",
   "compositing": "窗口特效（合成器）", "reindex": "重建文件索引", "reindex_done": "已完成",
-  "about_txt": "Avery OS 24.04 · 以 AI 为核心的桌面系统（Ubuntu 24.04 LTS 内核）",
+  "about_txt": "openAveryOS 7 24.04 · 以 AI 为核心的桌面系统（Ubuntu 24.04 LTS 内核）",
   "search": "搜索", "apps": "应用", "close": "关闭", "ok": "确定", "cancel": "取消",
   "ai_chat": "AI 助手", "send": "发送", "web": "联网", "think": "深思",
   "ai_need_cfg": "还没有配置 AI。请到 设置 → AI 助手 里填写接口地址和 API Key。",
@@ -94,7 +94,7 @@ T = {
   "ai_saved": "Saved", "ai_ok": "Connected", "ai_fail": "Failed",
   "firewall": "Firewall", "firewall_on": "enabled", "firewall_off": "disabled", "fw_apply": "Toggle",
   "compositing": "Compositor effects", "reindex": "Rebuild index", "reindex_done": "Done",
-  "about_txt": "Avery OS 24.04 · an AI-centric desktop (Ubuntu 24.04 LTS base)",
+  "about_txt": "openAveryOS 7 24.04 · an AI-centric desktop (Ubuntu 24.04 LTS base)",
   "search": "Search", "apps": "Apps", "close": "Close", "ok": "OK", "cancel": "Cancel",
   "ai_chat": "AI Assistant", "send": "Send", "web": "Web", "think": "Think",
   "ai_need_cfg": "AI is not configured. Open Settings → AI Assistant and fill in the endpoint and API key.",

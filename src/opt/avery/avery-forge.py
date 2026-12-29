@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 应用工坊 —— 用一句话让 AI 给你写一个专属软件
@@ -22,7 +22,7 @@ def cfg():
         return {}
 
 
-SYS_PROMPT = """你是 Avery OS 的应用生成器。请生成一个"单文件"的 Python3 + GTK3 桌面小程序。
+SYS_PROMPT = """你是 openAveryOS 7 的应用生成器。请生成一个"单文件"的 Python3 + GTK3 桌面小程序。
 硬性要求：
 1) 只用标准库 + gi(Gtk 3.0)，不要任何第三方包，不要联网下载。
 2) 第一行必须是注释 `# 名称: 中文应用名`（不超过 8 个字）。

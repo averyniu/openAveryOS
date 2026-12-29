@@ -1,0 +1,12 @@
+PRETTY_NAME="openAveryOS 7"
+NAME="openAveryOS"
+VERSION="7 (Aurora)"
+VERSION_ID="7"
+VERSION_CODENAME=aurora
+ID=openaveryos
+ID_LIKE=ubuntu debian
+HOME_URL="https://github.com/OWNER/openAveryOS"
+SUPPORT_URL="https://github.com/OWNER/openAveryOS/issues"
+BUG_REPORT_URL="https://github.com/OWNER/openAveryOS/issues"
+PRIVACY_POLICY_URL="https://github.com/OWNER/openAveryOS/blob/main/docs/PRIVACY.md"
+UBUNTU_CODENAME=noble

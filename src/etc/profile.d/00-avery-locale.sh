@@ -1,4 +1,4 @@
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Avery：保证任何 shell / 应用都拿到中文环境

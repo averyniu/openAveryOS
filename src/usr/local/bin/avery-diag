@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 临时诊断脚本（仅验证机使用，正式镜像删除）：把环境事实打到串口。
 D() { echo "[diag] $*"; }

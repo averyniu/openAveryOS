@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-"""avery-permctl —— Avery OS 应用权限中心
+"""avery-permctl —— openAveryOS 7 应用权限中心
 
 任何应用（含 AI 生成的软件、第三方开源软件）访问摄像头 / 麦克风 / 位置 /
 文件 / 网络 / 录屏 时，都必须先经过这里：

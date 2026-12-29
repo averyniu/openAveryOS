@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=openAveryOS 7
+Description=openAveryOS 7 启动画面
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/avery
+ScriptFile=/usr/share/plymouth/themes/avery/avery.script

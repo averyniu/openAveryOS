@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 胶囊任务栏守护：常驻循环，崩了 3 秒后自动拉起；日志 ~/.local/share/avery/dock.log 与 /tmp/avery-dock.log
 export DISPLAY="${DISPLAY:-:0}"

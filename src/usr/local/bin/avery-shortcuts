@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # avery-shortcuts —— 统一注册 Avery OS 全局快捷键（可反复执行，幂等）
@@ -42,6 +42,7 @@ setk "<Control><Alt>w"   "avery-whiteboard"                                    #
 setk "<Control><Alt>a"   "avery-ai"                                            # Avery AI
 setk "<Control><Alt>s"   "avery-launcher --search"                             # 搜索
 setk "<Control><Alt>c"   "avery-control-center"                                # 控制中心（开关/录屏/截屏/计算器）
+setk "<Control><Alt>q"     "avery-quickmenu"                                  # 快捷菜单（消息/输入法/音量/电池/任务中心）
 setk "<Control><Alt>comma" "avery-settings"                                    # 系统设置（备用键）
 setk "<Super>l"          "avery-lockscreen"
 setk "<Control><Shift>Escape" "xfce4-taskmanager"   # 任务管理器                                             # 锁屏
@@ -58,6 +59,7 @@ pgrep -x xfsettingsd >/dev/null 2>&1 || (setsid xfsettingsd --replace >/dev/null
 if [ "$1" = "--help" ]; then
   command -v zenity >/dev/null 2>&1 && zenity --info --width=460 --title="Avery OS 快捷键" \
     --text="<b>Avery OS 全局快捷键</b>\n\nSuper + A　　Avery AI 助手\nSuper + S　　搜索框\nSuper + W　　白板\nSuper + B　　本地工具箱\nSuper + T　　终端\nSuper + E　　文件管理器\nSuper + ,　　系统设置\nSuper + D　　全部应用\nSuper + L　　锁屏\nShift+Super+S　区域截图\nCtrl+Alt+C　控制中心
+Ctrl+Alt+Q　快捷菜单
 Ctrl+Alt+T　终端（备用键）\nCtrl+Alt+W　白板（备用键）\nCtrl+Alt+Delete　注销 / 关机\n\n窗口：Alt+Tab 切换 · Super+方向键 贴边 · Alt+F4 关闭" >/dev/null 2>&1
 fi
 exit 0

@@ -1,4 +1,4 @@
-# openAveryOS
+# openAveryOS 7
 
 **一个为"能当主力机"而做的桌面系统：Ubuntu 24.04 LTS 内核与驱动基座 + 自研 Xfce 桌面层 + 深度集成的 Avery AI。**
 
@@ -23,7 +23,7 @@ openAveryOS 不是一个从零写的内核，也不是换个壁纸的"美化版"
 自研层每一个源文件头部都有：
 
 ```
-Copyright (c) 2026 牛宗瀚Avery
+Copyright (c) 2026-2027 牛宗瀚Avery
 SPDX-License-Identifier: GPL-3.0-or-later
 ```
 
@@ -41,6 +41,21 @@ SPDX-License-Identifier: GPL-3.0-or-later
 - **单分区设计**：整个系统一个分区，不给用户制造"哪个盘满了"的困惑；外接 U 盘可自由多分区。
 - **补丁升级**：`.avgpatch` 增量补丁，双击/一条命令安装，不需要重装系统。
 - **快捷键**：Super+A/S/W/B/T/E/, 等一套统一入口（见 `docs/SHORTCUTS.md`）。
+
+## 软件生态与兼容性（现状，未实现项如实标注）
+
+| 类别 | 现状 | 说明 |
+|---|---|---|
+| Linux 原生软件 | ✅ 已支持 | 基于 Ubuntu 24.04 软件源，`apt` / `.deb` 直接安装；AppImage 可直接运行；Flatpak 需自行 `apt install flatpak` 后添加 Flathub |
+| Windows `.exe` | ❌ 未实现 | 未预装 Wine / Proton，`.exe` 双击无法运行。规划：后续版本提供可选 Wine 兼容层 |
+| Android 应用 | ❌ 未实现 | 未集成 Waydroid，不支持安装 APK。规划：后续版本提供可选 Waydroid 镜像 |
+| 开机速度 | ⚠️ 模拟环境实测 120–160 秒 | QEMU 无 KVM 纯软件模拟下从加电到桌面约 120–160 秒；真机（SSD + KVM/裸机）预期更快，但**尚未真机实测**，故不承诺"30 秒开机" |
+
+## 版本与标签
+
+- 当前版本 `openAveryOS 7`（`VERSION_ID=7`，代号 Aurora，以 `/etc/os-release` 为准）
+- 首次公开发布打 tag `v7.0.0`，仓库保留自第一行代码起的完整提交历史，作为原创时间证据
+- 版本号规则 `主版本.次版本.修订号`，桌面大改版递增主版本
 
 ## 目录结构
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 一次性系统优化落地：内核参数、字体缓存、默认软件、渲染开关
 # 幂等：重复跑只会重申一遍，不会越跑越糟

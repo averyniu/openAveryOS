@@ -1,4 +1,4 @@
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Avery 会话环境（被 /etc/xdg/xfce4/xinitrc source，必须是 POSIX sh 语法）

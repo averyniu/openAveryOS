@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 输入法设置 —— 候选词数量、简繁、云拼音、模糊音、词库导入（本地词库）"""
@@ -51,7 +51,7 @@ def dict_lines():
 
 class Win(Gtk.Window):
     def __init__(self):
-        super().__init__(title="输入法与词库 · Avery OS")
+        super().__init__(title="输入法与词库 · openAveryOS 7")
         self.set_default_size(680, 560)
         self.c = read_conf()
         self.build()

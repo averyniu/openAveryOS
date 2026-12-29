@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # avery-taskmgr —— 任务管理器入口（有 Avery 面板用 Xfce 任务管理器兜底）
 if [ -x /usr/bin/xfce4-taskmanager ]; then

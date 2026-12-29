@@ -47,12 +47,12 @@ def draw_page(bg, hint, color):
         box = d.textbbox((0, 0), txt, font=font)
         d.text(((w - (box[2] - box[0])) / 2 - box[0], y), txt, font=font, fill=fill)
 
-    center("AVERY OS  ·  24.04 LTS", f_brand, int(h * 0.09), (150, 162, 190))
+    center("openAveryOS 7  ·  Aurora", f_brand, int(h * 0.09), (150, 162, 190))
     center("07:06", f_clock, int(h * 0.26), (255, 255, 255))
     center("2026 年 12 月 29 日  星期二", f_date, int(h * 0.56), (206, 214, 232))
     center(hint, f_hint, int(h * 0.66), color)
     # 底部一行小字
-    center("Avery OS · 自研桌面 · 长期支持版本", ImageFont.truetype(FR, int(h * 0.022)),
+    center("openAveryOS 7 · 自研桌面 · 长期支持", ImageFont.truetype(FR, int(h * 0.022)),
            int(h * 0.925), (120, 132, 158))
     return img
 

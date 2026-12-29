@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 壁纸设置 —— 桌面壁纸 + 锁屏壁纸（原创实现，全部本地图片）"""
@@ -44,7 +44,7 @@ def apply_lock(path):
 
 class Win(Gtk.Window):
     def __init__(self):
-        super().__init__(title="壁纸与锁屏 · Avery OS")
+        super().__init__(title="壁纸与锁屏 · openAveryOS 7")
         self.set_default_size(900, 620)
         self.sel = None
         self.build()

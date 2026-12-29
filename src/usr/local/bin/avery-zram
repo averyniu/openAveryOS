@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # avery-zram —— 用内存当交换分区（zram），8G 内存的机器相当于多出 2~4G，且比磁盘 swap 快一个量级

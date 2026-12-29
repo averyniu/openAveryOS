@@ -1,0 +1,8 @@
+#!/bin/sh
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 快捷菜单单实例启动器：已开着就什么都不做（胶囊按钮负责关）
+if pgrep -f "/opt/avery/avery-quickmenu.py" >/dev/null 2>&1; then
+    exit 0
+fi
+exec /usr/bin/python3 /opt/avery/avery-quickmenu.py "$@"

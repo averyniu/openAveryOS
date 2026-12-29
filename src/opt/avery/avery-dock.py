@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 胶囊任务栏 v6
@@ -434,6 +434,19 @@ class Dock(Gtk.Window):
             self.cc_btn.set_label("CC")
         self.cc_btn.connect("clicked", lambda *a: self.toggle_control_center())
         self.box.pack_start(self.cc_btn, False, False, 0)
+
+        # 总菜单：只多一个按钮，点开划出二级菜单（消息/输入法/音量/电池/任务中心/截屏/录屏）
+        self.qm_btn = Gtk.Button()
+        self.qm_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.qm_btn.set_tooltip_text("快捷菜单 · 消息/输入法/音量/电池/任务中心/截屏/录屏（Ctrl+Alt+Q）")
+        try:
+            _px2 = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                "/usr/share/avery/cc-icons/menu.png", 28, 28, True)
+            self.qm_btn.set_image(Gtk.Image.new_from_pixbuf(_px2))
+        except Exception:
+            self.qm_btn.set_label("≡")
+        self.qm_btn.connect("clicked", lambda *a: self.toggle_quickmenu())
+        self.box.pack_start(self.qm_btn, False, False, 0)
         for a in self.pinned():
             b = self.app_btn(a)
             self.box.pack_start(b, False, False, 0)
@@ -587,6 +600,23 @@ class Dock(Gtk.Window):
 
     def open_settings(self):
         L.spawn("avery-settings")
+
+    def toggle_quickmenu(self):
+        """快捷菜单：开着就关，没开就拉起。"""
+        try:
+            rc = subprocess.run(["pgrep", "-f", "avery-quickmenu.py"],
+                                capture_output=True, text=True, timeout=4)
+            pids = [x for x in rc.stdout.split() if x.strip()]
+        except Exception:
+            pids = []
+        if pids:
+            for pid in pids:
+                try:
+                    os.kill(int(pid), 15)
+                except Exception:
+                    pass
+            return
+        L.spawn("avery-quickmenu")
 
     def toggle_control_center(self):
         """已开着就关掉，没开就拉起来——dock 上一个按钮来回切。"""

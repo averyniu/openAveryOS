@@ -4,8 +4,8 @@ SRC = "/home/user/avery/v6"
 FIX = ["usr/local/bin/", "opt/avery/", "etc/xdg/autostart/", "usr/share/applications/",
        "usr/share/avery/", "etc/systemd/system/", "usr/share/doc/avery/",
        "etc/lightdm/lightdm.conf.d/", "etc/lightdm/", "etc/xdg/xfce4/desktop/",
-       "etc/sysctl.d/", "etc/X11/xorg.conf.d/", "etc/xdg/", "etc/fonts/conf.d/",
-       "usr/share/backgrounds/", "usr/share/xsessions/"]
+       "etc/sysctl.d/", "etc/X11/xorg.conf.d/", "etc/xdg/", "etc/fonts/conf.d/", "etc/os-release", "usr/lib/os-release",
+       "usr/share/backgrounds/", "usr/share/xsessions/", "usr/share/plymouth/themes/"]
 def ensure_dir(path):
     """逐级建目录（已存在时忽略报错）——否则 write 到不存在的父目录会静默失败。"""
     cur = ""
@@ -20,6 +20,14 @@ def dbg(cmd):
 n = 0
 for base in FIX:
     d = os.path.join(SRC, base)
+    if os.path.isfile(d):
+        dst = "/" + base.rstrip("/")
+        ensure_dir(os.path.dirname(dst))
+        dbg("rm %s" % dst)
+        dbg("write %s %s" % (d, dst))
+        dbg("set_inode_field %s mode 0100644" % dst)
+        n += 1
+        continue
     if not os.path.isdir(d):
         continue
     for root, _dirs, files in os.walk(d):

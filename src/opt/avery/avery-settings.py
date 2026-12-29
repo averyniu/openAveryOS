@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 设置中心 v14 —— 完整系统设置（对标 Windows 设置的信息架构，但全部自己实现）
@@ -1161,7 +1161,7 @@ class Win(Gtk.Window):
         box.pack_start(c, False, False, 0)
 
         c = self.card("系统更新（补丁包）")
-        c.pack_start(self.info("Avery OS 用补丁包升级，不必重装：sudo avery-patch apply 补丁文件。"),
+        c.pack_start(self.info("openAveryOS 7 用补丁包升级，不必重装：sudo avery-patch apply 补丁文件。"),
                      False, False, 0)
         c.pack_start(self.info(sh("avery-patch list 2>/dev/null | head -3"), mono=True), False, False, 0)
         box.pack_start(c, False, False, 0)

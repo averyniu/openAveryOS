@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # avery-dpi —— 按实际分辨率自动调 DPI / 缩放，让高分辨率屏不糊、小屏不挤

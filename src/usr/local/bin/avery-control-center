@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 控制中心单实例启动器：已经开着就什么都不做（dock 上的按钮负责关）
 if pgrep -f "/opt/avery/avery-control-center.py" >/dev/null 2>&1; then

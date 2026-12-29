@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # avery-clean —— 一键清理（系统缓存 / 内存 / 日志 / 缩略图 / 包缓存），完全本地，不联网

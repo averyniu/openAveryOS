@@ -1,3 +1,5 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
 Description=openAveryOS 首次开机初始化（默认空密码 / 免密维护）
 After=local-fs.target

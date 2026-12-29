@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery AI 助手 v25 —— WorkBuddy 级桌面智能体
@@ -130,7 +130,7 @@ TOOLS = [
 ]
 
 SYS_PROMPT = (
- "你是 Avery OS（基于 Linux 的自研桌面系统）内置的 AI 助手，名字叫「Avery AI」。"
+ "你是 openAveryOS 7（基于 Linux 的自研桌面系统）内置的 AI 助手，名字叫「Avery AI」。"
  "你能真正操作这台电脑，不是只会聊天：可以用工具读硬件、开应用、管窗口、切工作区、读写文件、"
  "执行命令（前台/后台）、装软件、截图、模拟鼠标点击与拖动、按键、输入文字、控制音量亮度、"
  "查 Wi-Fi 与蓝牙、联网搜索和抓网页。\n"

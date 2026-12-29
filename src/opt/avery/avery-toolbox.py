@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# Copyright (c) 2026 牛宗瀚Avery
+# Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 工具箱 · 行业工作台
@@ -241,7 +241,7 @@ INDUSTRIES = [
              run=lambda a: b('v4l2-ctl --list-devices 2>/dev/null || echo "没有检测到摄像头"')),
         dict(id="prt", t="打印测试页", d="打印机联调：发一页带主机名与时间的测试页", f="none",
              run=lambda a: b('f=/tmp/avery-testpage.txt; '
-                             '{ echo "Avery OS 打印测试页"; echo; echo "主机：$(hostname)"; '
+                             '{ echo "openAveryOS 7 打印测试页"; echo; echo "主机：$(hostname)"; '
                              'echo "时间：$(date "+%F %T")"; echo; echo "如果这页打得清楚，打印机已就绪。"; } > $f; '
                              'lp "$f" 2>&1; lpstat -p 2>/dev/null | head -5')),
         dict(id="temp", t="温度与风扇", d="读主板与 CPU 温度传感器，判断散热是否正常", f="none",
