@@ -1,0 +1,26 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 本地 AI 网关（OpenAI 兼容，供 workbuddy 等第三方客户端连接 AveryAI）
+# 用法：avery-local-api 启动 | avery-local-api stop 停止 | avery-local-api usage 看额度
+case "${1:-start}" in
+  stop)
+    pkill -f "/opt/avery/avery-local-api.py" && echo "已停止" || echo "未在运行"
+    ;;
+  usage)
+    curl -s http://127.0.0.1:8765/v1/usage | /usr/bin/python3 -m json.tool 2>/dev/null || echo "网关未运行"
+    ;;
+  status)
+    curl -s http://127.0.0.1:8765/health | /usr/bin/python3 -m json.tool 2>/dev/null || echo "网关未运行"
+    ;;
+  *)
+    if pgrep -f "/opt/avery/avery-local-api.py" >/dev/null 2>&1; then
+      echo "已在运行：http://127.0.0.1:8765/v1"
+      exit 0
+    fi
+    nohup /usr/bin/python3 /opt/avery/avery-local-api.py >/tmp/avery-local-api.log 2>&1 &
+    sleep 1
+    echo "openAveryOS AI 网关已启动：http://127.0.0.1:8765/v1"
+    echo "在 workbuddy / Chatbox / Cline 等客户端里把 Base URL 填成上面这个地址即可，API Key 随便填。"
+    ;;
+esac

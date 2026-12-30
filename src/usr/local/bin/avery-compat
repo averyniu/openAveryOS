@@ -1,0 +1,6 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 兼容层安装器启动（单实例）
+if pgrep -f "/opt/avery/avery-compat.py" >/dev/null 2>&1; then exit 0; fi
+exec /usr/bin/python3 /opt/avery/avery-compat.py "$@"

@@ -1,0 +1,11 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# fcitx5：开机默认激活中文（拼音），Ctrl+Space 切英文
+[Behavior]
+ActiveByDefault=True
+ShareInputState=No
+ShowInputMethodInformation=True
+[Hotkey/TriggerKeys]
+0=Control+space
+1=Zenkaku_Hankaku
+2=Alt+Kanji

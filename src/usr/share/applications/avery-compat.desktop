@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=兼容层（Wine / 安卓）
+Name[zh_CN]=兼容层（Wine / 安卓）
+Comment=安装 Windows 程序与安卓应用运行环境
+Exec=avery-compat
+Icon=system-run
+Terminal=false
+Categories=System;Settings;

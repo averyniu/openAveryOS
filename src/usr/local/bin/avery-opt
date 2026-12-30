@@ -37,6 +37,14 @@ if [ -f /etc/xdg/mimeapps.list ] && [ -d "$HOME/.config" ]; then
     [ -f "$HOME/.config/mimeapps.list" ] || cp /etc/xdg/mimeapps.list "$HOME/.config/mimeapps.list"
 fi
 
+
+# 6) 鼠标精度（关闭加速 + 光标 32px）与系统应用保护
+command -v avery-pointer >/dev/null 2>&1 && (avery-pointer >/dev/null 2>&1 &)
+command -v avery-guard-apps >/dev/null 2>&1 && (avery-guard-apps >/dev/null 2>&1 &)
+
+# 7) 本地 AI 网关常驻（供 workbuddy 等第三方客户端连 AveryAI）
+command -v avery-local-api >/dev/null 2>&1 && (avery-local-api >/dev/null 2>&1 &)
+
 mkdir -p /var/lib/avery 2>/dev/null
 date +%s > "$MARK" 2>/dev/null || true
 say "done"

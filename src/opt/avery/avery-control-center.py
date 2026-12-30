@@ -13,6 +13,7 @@ xfce4-screenshooter / ffmpeg / nmcli），没有可用实现的功能给出明�
 不假装能用。
 """
 import os
+import time
 import shutil
 import subprocess
 import sys
@@ -245,15 +246,54 @@ def screenrec():
     notify("录屏中", "再点一次「录屏」结束")
 
 
-def hotspot():
+def wifi_state():
+    """无线能力确认：网卡是否存在、radio 是否开启、是否已在热点模式。"""
     rc, o = sh(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"])
     wifi = [l.split(":")[0] for l in o.splitlines() if ":wifi:" in l]
-    if not wifi:
-        notify("没有无线网卡", "这台机器没有可用的 Wi-Fi 设备，热点功能需要无线网卡")
+    rc, radio = sh(["nmcli", "-t", "-f", "WIFI", "radio"])
+    on = "enabled" in radio
+    rc, ap = sh(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"])
+    hotspot_up = any("wifi" in l and ("hotspot" in l.lower() or "AveryOS" in l)
+                     for l in ap.splitlines())
+    return {"wifi": wifi, "radio_on": on, "hotspot": hotspot_up}
+
+
+def hotspot():
+    st = wifi_state()
+    if not st["wifi"]:
+        notify("没有无线网卡", "本机没有 Wi-Fi 设备，个人热点需要无线网卡")
         return
+    if st["hotspot"]:
+        sh(["nmcli", "connection", "down", "AveryOS"])
+        notify("已关闭热点", "无线已恢复为普通模式")
+        return
+    if not st["radio_on"]:
+        sh(["nmcli", "radio", "wifi", "on"])
+        notify("已打开无线开关", "正在开启热点…")
     threading.Thread(target=lambda: sh(["nmcli", "device", "wifi", "hotspot",
-                                        "ifname", wifi[0], "ssid", "AveryOS"]), daemon=True).start()
-    notify("正在开启个人热点", "SSID: AveryOS")
+                                        "ifname", st["wifi"][0], "ssid", "AveryOS",
+                                        "password", "AveryOS7"]), daemon=True).start()
+    notify("正在开启个人热点", "SSID: AveryOS  密码: AveryOS7")
+
+
+def shot(region=False):
+    """全屏 / 区域截图，带兜底工具与结果提示。"""
+    outdir = os.path.join(HOME, "图片")
+    os.makedirs(outdir, exist_ok=True)
+    base = os.path.join(outdir, "截图-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
+    if sh(["which", "xfce4-screenshooter"])[1].strip():
+        launch(["xfce4-screenshooter", "-r" if region else "-f", "-s", outdir])
+        notify("截图完成" if not region else "区域截图完成", "保存到 ~/图片")
+        return
+    if sh(["which", "scrot"])[1].strip():
+        sh(["scrot", "-o", base])
+        notify("截图完成", base)
+        return
+    if sh(["which", "import"])[1].strip():
+        sh(["import", "-window", "root", base])
+        notify("截图完成", base)
+        return
+    notify("截图失败", "系统里没有可用的截图工具")
 
 
 FEATURES = [
@@ -275,12 +315,8 @@ FEATURES = [
     Feature("screenrec", "录屏", "screenrec", "action", run=screenrec),
     Feature("keyshare", "键鼠共享", "keyshare", "action",
             run=lambda: notify("键鼠共享", "用于局域网内共享键鼠，需要先在设置里配对设备")),
-    Feature("screenshot", "截屏", "screenshot", "action",
-            run=lambda: launch(["xfce4-screenshooter", "-f", "-s", os.path.join(HOME, "图片")])
-            or notify("截屏", "未找到截屏工具")),
-    Feature("area", "区域截屏", "area", "action",
-            run=lambda: launch(["xfce4-screenshooter", "-r", "-s", os.path.join(HOME, "图片")])
-            or notify("区域截屏", "未找到截屏工具")),
+    Feature("screenshot", "截屏", "screenshot", "action", run=lambda: shot(False)),
+    Feature("area", "区域截屏", "area", "action", run=lambda: shot(True)),
     Feature("hotspot", "个人热点", "hotspot", "action", run=hotspot),
 ]
 

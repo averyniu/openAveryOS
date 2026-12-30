@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import sys
 
 import gi
@@ -86,6 +87,15 @@ def set_volume(delta=None, mute_toggle=False):
             "%+d%%" % delta if delta < 0 else "+%d%%" % delta])
     if mute_toggle:
         sh(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+
+
+def set_volume_abs(pct):
+    """拖动滑块时按绝对百分比设置（0-100，超过 100 允许但压到 100）。"""
+    pct = max(0, min(100, int(round(pct))))
+    sh(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "%d%%" % pct])
+    rc, out = sh(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
+    if pct > 0 and "yes" in out:
+        sh(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"])
 
 
 # ---------------- 输入法 ----------------
@@ -229,13 +239,25 @@ class QuickMenu(Gtk.Window):
         else:
             self.bat_btn = None
 
-        # 二、音量调节细条（±5%）
+        # 二、音量：可拖动进度条（拖动即实时生效）
         vrow = Gtk.Box(spacing=8)
-        for txt, d in (("－", -5), ("静音", 0), ("＋", 5)):
-            b = Gtk.Button(label=txt)
-            b.get_style_context().add_class("tile")
-            b.connect("clicked", lambda _w, dd=d: self._vol_step(dd))
-            vrow.pack_start(b, True, True, 0)
+        self.sliding = False
+        self.vol_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.vol_scale.set_hexpand(True)
+        self.vol_scale.set_draw_value(True)
+        self.vol_scale.set_value_pos(Gtk.PositionType.RIGHT)
+        self.vol_scale.set_size_request(240, -1)
+        v0 = volume()
+        if v0:
+            self.vol_scale.set_value(v0[0])
+        self.vol_scale.connect("button-press-event", self._slide_start)
+        self.vol_scale.connect("button-release-event", self._slide_end)
+        self.vol_scale.connect("value-changed", self._vol_slide)
+        vrow.pack_start(self.vol_scale, True, True, 0)
+        self.mute_btn = Gtk.Button(label="静音")
+        self.mute_btn.get_style_context().add_class("tile")
+        self.mute_btn.connect("clicked", lambda _w: self._vol_click())
+        vrow.pack_start(self.mute_btn, False, False, 0)
         outer.pack_start(vrow, False, False, 0)
 
         # 三、任务中心
@@ -268,6 +290,10 @@ class QuickMenu(Gtk.Window):
             b.get_style_context().add_class("tile")
             b.connect("clicked", cb)
             arow.pack_start(b, True, True, 0)
+            if txt == "录屏":
+                self.rec_btn = b
+        if rec_pids():
+            self.rec_btn.set_label("停止录屏")
         outer.pack_start(arow, False, False, 0)
 
         foot = Gtk.Label(label="Ctrl+Alt+Q 或点胶囊上的总菜单按钮收起")
@@ -327,6 +353,20 @@ class QuickMenu(Gtk.Window):
         set_volume(delta=d if d else None, mute_toggle=(d == 0))
         self.vol_btn.val.set_text(self._vol_text())
 
+    def _slide_start(self, *_a):
+        self.sliding = True
+        return False
+
+    def _slide_end(self, *_a):
+        self.sliding = False
+        return False
+
+    def _vol_slide(self, scale):
+        if not self.sliding:
+            return
+        set_volume_abs(scale.get_value())
+        self.vol_btn.val.set_text(self._vol_text())
+
     # ---- 任务中心 ----
     def _fill_tasks(self):
         for c in self.task_box.get_children():
@@ -376,15 +416,35 @@ class QuickMenu(Gtk.Window):
     def _shot(self):
         outdir = os.path.join(HOME, "图片")
         os.makedirs(outdir, exist_ok=True)
-        subprocess.Popen(["xfce4-screenshooter", "-f", "-s", outdir],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+        name = "截图-%s.png" % time.strftime("%Y%m%d-%H%M%S")
+        dst = os.path.join(outdir, name)
+        if has("xfce4-screenshooter"):
+            subprocess.Popen(["xfce4-screenshooter", "-f", "-s", outdir],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        elif has("scrot"):
+            subprocess.Popen(["scrot", "-o", dst], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif has("import"):
+            subprocess.Popen(["import", "-window", "root", dst], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            self._notify("截图失败", "系统里没有可用的截图工具")
+            return
+        self._notify("已截图", "保存到 ~/图片")
 
     def _rec(self):
         on = toggle_record()
-        # 录屏在跑时按钮文案变"停止"
-        for b in self.get_children()[0].get_children():
-            pass
+        if getattr(self, "rec_btn", None) is not None:
+            self.rec_btn.set_label("停止录屏" if on else "录屏")
+        self._notify("录屏已开始" if on else "录屏已结束",
+                     "文件在 ~/视频" if on else "视频已保存到 ~/视频")
+
+    def _notify(self, title, body):
+        if has("notify-send"):
+            subprocess.Popen(["notify-send", title, body],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
 
     def _settings(self):
         subprocess.Popen(["avery-settings"], stdout=subprocess.DEVNULL,
@@ -393,6 +453,10 @@ class QuickMenu(Gtk.Window):
     def _tick(self):
         self.ime_btn.val.set_text(self._ime_text())
         self.vol_btn.val.set_text(self._vol_text())
+        if not self.sliding:
+            v = volume()
+            if v and abs(self.vol_scale.get_value() - v[0]) >= 1:
+                self.vol_scale.set_value(float(v[0]))
         if self.bat_btn is not None:
             b = battery()
             if b:

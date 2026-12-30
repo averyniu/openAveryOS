@@ -1,0 +1,54 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 本地大模型管理：安装 Ollama、下载/列出/删除模型，并把配置写进 AveryAI。
+# 用法：avery-model list | avery-model pull <模型> | avery-model rm <模型> | avery-model setup
+set +e
+CFG="$HOME/.config/avery/ai.json"
+
+ensure_ollama() {
+  if command -v ollama >/dev/null 2>&1; then return 0; fi
+  echo "未检测到 Ollama，开始安装（需要联网，约 300MB）…"
+  curl -fsSL https://ollama.com/install.sh | sh
+  command -v ollama >/dev/null 2>&1 && return 0
+  echo "安装失败：请检查网络，或手动执行 curl -fsSL https://ollama.com/install.sh | sh"
+  return 1
+}
+
+write_cfg() {
+  local m="$1"
+  mkdir -p "$(dirname "$CFG")"
+  cat > "$CFG" <<JSON
+{
+ "provider": "ollama",
+ "base_url": "http://127.0.0.1:11434/v1",
+ "api_key": "ollama",
+ "model": "$m"
+}
+JSON
+  echo "已把 AveryAI 切换到本地模型：$m（base_url http://127.0.0.1:11434/v1）"
+}
+
+case "${1:-setup}" in
+  list)
+    ollama list 2>/dev/null || echo "Ollama 未安装，先运行 avery-model setup"
+    ;;
+  pull)
+    [ -z "$2" ] && { echo "用法：avery-model pull qwen2.5:3b"; exit 1; }
+    ensure_ollama || exit 1
+    (nohup ollama serve >/tmp/ollama.log 2>&1 &) ; sleep 2
+    ollama pull "$2" && write_cfg "$2"
+    ;;
+  rm)
+    ollama rm "$2"
+    ;;
+  setup|*)
+    ensure_ollama || exit 1
+    (pgrep -x ollama >/dev/null || nohup ollama serve >/tmp/ollama.log 2>&1 &) ; sleep 2
+    echo "推荐模型（按内存挑）："
+    echo "  4GB 以上：qwen2.5:3b    （约 2GB）"
+    echo "  8GB 以上：qwen2.5:7b    （约 4.7GB）"
+    echo "  16GB 以上：qwen2.5:14b  （约 9GB）"
+    echo "执行：avery-model pull qwen2.5:3b"
+    ;;
+esac

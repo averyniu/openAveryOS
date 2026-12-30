@@ -1,0 +1,35 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 系统自带软件保护：首次运行把系统 .desktop 备份到 /usr/share/avery/apps-backup，
+# 之后每次开机校验，被删/被改则自动恢复（防止误删导致功能入口消失）。
+set +e
+SRC=/usr/share/applications
+BAK=/usr/share/avery/apps-backup
+mkdir -p "$BAK" 2>/dev/null || sudo -n mkdir -p "$BAK" 2>/dev/null
+# 需要保护的清单：openAveryOS 自带应用 + 开机预置的开源软件
+LIST="avery-ai.desktop avery-forge.desktop avery-whiteboard.desktop avery-settings.desktop
+avery-toolbox.desktop avery-control-center.desktop avery-quickmenu.desktop
+thunar.desktop firefox.desktop mousepad.desktop ristretto.desktop vlc.desktop
+org.gnome.Evince.desktop org.gnome.FileRoller.desktop xfce4-terminal.desktop
+xfce4-screenshooter.desktop xfce4-taskmanager.desktop avery-compat.desktop"
+changed=0
+for f in $LIST; do
+  [ -f "$SRC/$f" ] || continue
+  if [ ! -f "$BAK/$f" ]; then
+    cp -f "$SRC/$f" "$BAK/$f" 2>/dev/null || sudo -n cp -f "$SRC/$f" "$BAK/$f" 2>/dev/null
+  elif ! cmp -s "$SRC/$f" "$BAK/$f"; then
+    cp -f "$BAK/$f" "$SRC/$f" 2>/dev/null || sudo -n cp -f "$BAK/$f" "$SRC/$f" 2>/dev/null
+    changed=$((changed+1))
+  fi
+done
+# 恢复被删除的
+for f in $LIST; do
+  if [ ! -f "$SRC/$f" ] && [ -f "$BAK/$f" ]; then
+    cp -f "$BAK/$f" "$SRC/$f" 2>/dev/null || sudo -n cp -f "$BAK/$f" "$SRC/$f" 2>/dev/null
+    changed=$((changed+1))
+  fi
+done
+[ "$changed" -gt 0 ] && notify-send "系统应用已恢复" "$changed 个入口被改动，已自动还原" 2>/dev/null
+echo "[guard] restored=$changed"
+exit 0

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AveryAI 本地网关
+Name[zh_CN]=AveryAI 本地网关
+Comment=让 workbuddy 等第三方软件连接 AveryAI（OpenAI 兼容，地址 http://127.0.0.1:8765/v1）
+Exec=avery-local-api
+Icon=network-workgroup
+Terminal=true
+Categories=Development;Utility;
