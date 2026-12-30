@@ -5,13 +5,13 @@
 set +e
 export DISPLAY=:0
 # 1) XFCE 指针加速归零、阈值最小
-for p in $(xfconf-query -c pointers -l 2>/dev/null | grep -E "Acceleration$|Threshold$"); do :; done
-xfconf-query -c pointers -p /Pointer_0/Acceleration -s 0 -n -t double 2>/dev/null
-xfconf-query -c pointers -p /Pointer_0/Threshold -s 1 -n -t int 2>/dev/null
-xfconf-query -c pointers -p /Pointer_1/Acceleration -s 0 -n -t double 2>/dev/null
-xfconf-query -c pointers -p /Pointer_1/Threshold -s 1 -n -t int 2>/dev/null
+for p in $(timeout 3 xfconf-query -c pointers -l 2>/dev/null | grep -E "Acceleration$|Threshold$"); do :; done
+timeout 3 xfconf-query -c pointers -p /Pointer_0/Acceleration -s 0 -n -t double 2>/dev/null
+timeout 3 xfconf-query -c pointers -p /Pointer_0/Threshold -s 1 -n -t int 2>/dev/null
+timeout 3 xfconf-query -c pointers -p /Pointer_1/Acceleration -s 0 -n -t double 2>/dev/null
+timeout 3 xfconf-query -c pointers -p /Pointer_1/Threshold -s 1 -n -t int 2>/dev/null
 # 2) 光标主题放大（默认 24 -> 32），更准更易看见
-xfconf-query -c xsettings -p /Gtk/CursorThemeSize -s 32 -n -t int 2>/dev/null
+timeout 3 xfconf-query -c xsettings -p /Gtk/CursorThemeSize -s 32 -n -t int 2>/dev/null
 # 3) 若有 libinput 设备，关闭加速曲线（pointer 精度优先）
 for dev in $(xinput list --short 2>/dev/null | grep -iE "pointer|mouse|touchpad" | sed 's/.*id=\([0-9]*\).*/\1/'); do
   xinput set-prop "$dev" "libinput Accel Profile Enabled" 0 1 2>/dev/null

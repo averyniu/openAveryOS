@@ -36,11 +36,12 @@ paintroot() {
 
 paintroot
 
-# 常驻看守：只在桌面进程真的不在了才拉起（不再用尺寸判断，避免误杀）
+# 常驻看守：守住自研桌面层（壁纸 + 图标）。不再拉起 xfdesktop ——
+# 它在部分虚拟显卡上必崩（SIGSEGV），拉起只会刷日志、还会把壁纸盖掉。
 while :; do
-  sleep 6
-  if ! pgrep -x xfdesktop >/dev/null 2>&1; then
-    ( setsid xfdesktop >/dev/null 2>&1 & )
+  sleep 8
+  if ! pgrep -f avery-desktop-icons.py >/dev/null 2>&1; then
+    ( setsid /usr/local/bin/avery-desktop-icons >/dev/null 2>&1 & )
     sleep 3
   fi
 done

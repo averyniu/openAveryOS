@@ -1,59 +1,49 @@
 #!/bin/bash
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 开机锁屏页（纯 shell，最稳）：显示预置锁屏图 4 秒后自动进桌面。
 #
-# 为什么不在这里做密码输入：开机密码由 lightdm-greeter + PAM 校验（设密码后
-# /etc/lightdm/lightdm.conf.d/60-avery-autologin.conf 会关掉自动登录），
-# 这里只负责"开机第一屏的观感"，出任何问题都不能把人挡在桌面外面。
-DISPLAY="${DISPLAY:-:0}"
-export DISPLAY
+# avery-lock-at-boot —— 开机锁屏页（v97 精简版）
+#
+# 设计要点（本轮踩坑后的结论）：
+#   1) 不再等 xfdesktop 起来再画壁纸。xfdesktop 在某些虚拟显卡上会 SIGSEGV，
+#      等它就是白等，还会把整个脚本拖到外层 timeout 被杀，桌面停在纯色。
+#   2) 壁纸用 display -window root 直接铺根窗口，不依赖 xfconfd / xfdesktop。
+#   3) 没有设置密码时直接跳过锁屏页（本来就是自动登录），开机更快；
+#      设置过密码才显示锁屏页。
+export DISPLAY="${DISPLAY:-:0}"
+WALL=/usr/share/backgrounds/avery-wallpaper.png
+LOG="$HOME/.local/share/avery/lock-at-boot.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null
 
-BG=/usr/share/backgrounds
-if [ -f /var/lib/avery/pass-set ]; then
-    IMG="$BG/avery-lock-authed.jpg"
-else
-    IMG="$BG/avery-lock-nopw.jpg"
-fi
-[ -f "$IMG" ] || IMG="$BG/avery-wallpaper.png"
-WALL="$BG/avery-wallpaper.png"
+say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>/dev/null; echo "[lock] $*" >/dev/ttyS0 2>/dev/null || true; }
 
-# 等桌面（xfdesktop）起来，否则设了壁纸没人画
-for _ in $(seq 1 24); do
-    pgrep -x xfdesktop >/dev/null 2>&1 && break
-    sleep 0.5
-done
-
-set_wall() {
-    for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/(image-path|last-image)$'); do
-        timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s "$1" >/dev/null 2>&1
-    done
-    for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E '/image-show$'); do
-        timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s true >/dev/null 2>&1
-    done
-    timeout 5 xfdesktop --reload >/dev/null 2>&1 &
+paint_root() {
+  [ -f "$1" ] || return 0
+  if command -v display >/dev/null 2>&1; then
+    display -window root "$1" >/dev/null 2>&1
+  elif command -v feh >/dev/null 2>&1; then
+    feh --bg-fill "$1" >/dev/null 2>&1
+  fi
 }
 
-touch /tmp/avery.lock 2>/dev/null
-trap 'rm -f /tmp/avery.lock' EXIT
-set_wall "$IMG"
-# 兜底：xfdesktop 不提交壁纸时，直接把图铺到根窗口
-DPY_PID=""
-if command -v display >/dev/null 2>&1; then
-    display -window root "$IMG" >/dev/null 2>&1 &
-    DPY_PID=$!
+has_password() {
+  # 有密码：/etc/shadow 里 avery 的密码字段不是 * / ! / 空
+  local f
+  f=$(sudo -n awk -F: '$1=="avery"{print $2}' /etc/shadow 2>/dev/null)
+  [ -n "$f" ] && [ "$f" != "*" ] && [ "$f" != "!" ] && [ "${f:0:1}" != "!" ] && [ "${f:0:1}" != "*" ]
+}
+
+paint_root "$WALL"
+say "wallpaper painted (no xfdesktop dependency)"
+
+if ! has_password; then
+  say "no password: skip lock page, go straight to desktop"
+  exit 0
 fi
 
-echo "[lock] shown $IMG" >/dev/ttyS0 2>/dev/null
-sleep 4
-
-if [ -n "$DPY_PID" ]; then kill "$DPY_PID" 2>/dev/null; fi
-rm -f /tmp/avery.lock 2>/dev/null
-# 恢复壁纸：先把图直接铺到根窗口（立刻可见），xfconf 那一路放后台慢慢来，
-# 免得整个脚本被外层 timeout 掐断后桌面停在纯色上
-if command -v display >/dev/null 2>&1; then
-    ( display -window root "$WALL" >/dev/null 2>&1 & )
-fi
-( set_wall "$WALL" ) >/dev/null 2>&1 &
-echo "[lock] released" >/dev/ttyS0 2>/dev/null
+rm -f /tmp/avery.lock
+say "lock page on"
+timeout 25 /usr/bin/python3 /opt/avery/avery-lockscreen.py >>"$LOG" 2>&1
+say "lock page off rc=$?"
+paint_root "$WALL"
 exit 0

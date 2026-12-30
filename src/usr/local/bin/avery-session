@@ -22,9 +22,18 @@ export GTK_THEME=Greybird
 
 # 提前拉起输入法，避免首个输入框抢不到焦点（老版本"API Key 打不进字"的根因）
 if command -v fcitx5 >/dev/null 2>&1; then
+  # v101 修复：默认中文输入法
+  #  - 首次登录时用户配置目录可能不存在，先从全局 profile 复制一份（含 pinyin）
+  mkdir -p "$HOME/.config/fcitx5" 2>/dev/null || true
+  if [ ! -f "$HOME/.config/fcitx5/profile" ] && [ -f /etc/xdg/fcitx5/profile ]; then
+    cp /etc/xdg/fcitx5/profile "$HOME/.config/fcitx5/profile" 2>/dev/null || true
+  fi
   if ! pgrep -x fcitx5 >/dev/null 2>&1; then
     (nohup fcitx5 -d >/dev/null 2>&1 &) || true
   fi
+  # v102：纯后台 -o 在没有带焦点窗口时无效，改用 avery-ime-boot（临时建一个
+  # 可聚焦的小窗口->建立真实输入上下文->-t 切中文->销毁），最多重试 6 次。
+  ( sleep 4; /usr/local/bin/avery-ime-boot ) &
 fi
 
 # 让 systemd/dbus 激活环境也拿到这些变量

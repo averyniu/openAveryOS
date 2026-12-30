@@ -39,7 +39,7 @@ fi
 
 
 # 6) 鼠标精度（关闭加速 + 光标 32px）与系统应用保护
-command -v avery-pointer >/dev/null 2>&1 && (avery-pointer >/dev/null 2>&1 &)
+command -v avery-pointer >/dev/null 2>&1 && ( sleep 12; avery-pointer >/dev/null 2>&1 ) &
 command -v avery-guard-apps >/dev/null 2>&1 && (avery-guard-apps >/dev/null 2>&1 &)
 
 # 7) 本地 AI 网关常驻（供 workbuddy 等第三方客户端连 AveryAI）

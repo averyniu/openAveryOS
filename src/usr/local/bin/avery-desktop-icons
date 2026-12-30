@@ -1,0 +1,15 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 自研桌面层（壁纸 + 图标）启动器，单实例 + 崩溃重启
+export DISPLAY="${DISPLAY:-:0}"
+LOG="$HOME/.local/share/avery/desktop-icons.log"
+mkdir -p "$(dirname "$LOG")" 2>/dev/null
+if pgrep -f avery-desktop-icons.py >/dev/null 2>&1; then exit 0; fi
+i=0
+while [ $i -lt 60 ]; do
+  /usr/bin/python3 /opt/avery/avery-desktop-icons.py >>"$LOG" 2>&1
+  echo "[$(date +%H:%M:%S)] desktop-icons exited rc=$? retry=$i" >>"$LOG"
+  sleep 2
+  i=$((i+1))
+done

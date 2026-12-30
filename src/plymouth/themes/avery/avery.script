@@ -1,0 +1,17 @@
+# Avery OS 启动画面：深色渐变底 + 红色 A 标志
+Window.SetBackgroundTopColor(0.05, 0.08, 0.20);
+Window.SetBackgroundBottomColor(0.20, 0.15, 0.45);
+
+bg = Image("bg.png");
+bg_sprite = Sprite();
+bg_sprite.SetImage(bg.Scale(Window.GetWidth(), Window.GetHeight()));
+bg_sprite.SetX(0);
+bg_sprite.SetY(0);
+bg_sprite.SetZ(-100);
+
+fun refresh() {
+  bg_sprite.SetImage(bg.Scale(Window.GetWidth(), Window.GetHeight()));
+  bg_sprite.SetX((Window.GetWidth() - bg_sprite.GetImage().GetWidth()) / 2);
+  bg_sprite.SetY((Window.GetHeight() - bg_sprite.GetImage().GetHeight()) / 2);
+}
+Plymouth.SetRefreshFunction(refresh);

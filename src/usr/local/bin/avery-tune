@@ -7,7 +7,9 @@ export DISPLAY="${DISPLAY:-:0}"
 export LANG="${LANG:-zh_CN.UTF-8}"
 sleep 1
 
-x() { xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4" >/dev/null 2>&1; }
+x() { timeout 3 xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4" >/dev/null 2>&1; }
+# xfconfd 不响应时，逐个 monitor 写入会把脚本拖死：先探一次，死了就跳过
+XFCONF_OK=0; timeout 2 xfconf-query -c xfce4-desktop -p /backdrop >/dev/null 2>&1; [ $? -le 1 ] && XFCONF_OK=1
 
 # ---- 外观：Papirus 图标 + Noto 中文字体
 x xsettings /Net/IconThemeName string Papirus
@@ -48,11 +50,11 @@ xfdesktop --reload >/dev/null 2>&1 || true
 # ---- 壁纸：枚举所有显示器/工作区（不同环境显示器名不一样，写死 monitor0 会不生效）
 WP=/usr/share/backgrounds/avery-wallpaper.png
 if [ -f "$WP" ]; then
-  for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
-    xfconf-query -c xfce4-desktop -p "$k" -s "$WP" >/dev/null 2>&1
+  for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$'); do
+    timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s "$WP" >/dev/null 2>&1
   done
-  for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'image-style$'); do
-    xfconf-query -c xfce4-desktop -p "$k" -s 5 >/dev/null 2>&1
+  for k in $(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'image-style$'); do
+    timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s 5 >/dev/null 2>&1
   done
 fi
 
@@ -116,10 +118,10 @@ command -v xsetroot >/dev/null 2>&1 && xsetroot -solid "#151a2e" >/dev/null 2>&1
 wall_retry() {
   i=0
   while [ $i -lt 12 ]; do
-    keys=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep 'last-image')
+    keys=$(timeout 3 xfconf-query -c xfce4-desktop -l 2>/dev/null | grep 'last-image')
     if [ -n "$keys" ]; then
       for k in $keys; do
-        xfconf-query -c xfce4-desktop -p "$k" -s /usr/share/backgrounds/avery-wallpaper.png 2>/dev/null || true
+        timeout 3 xfconf-query -c xfce4-desktop -p "$k" -s /usr/share/backgrounds/avery-wallpaper.png 2>/dev/null || true
       done
       xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -s false 2>/dev/null || true
       xfdesktop --reload >/dev/null 2>&1 || true
@@ -130,6 +132,26 @@ wall_retry() {
   return 1
 }
 wall_retry || true
+
+# 强制落地：即使 xfdesktop 的属性键还没出现，也把壁纸写进去（-n 显式创建）
+force_wall() {
+  W=/usr/share/backgrounds/avery-wallpaper.png
+  [ -f "$W" ] || return 0
+  [ "$XFCONF_OK" = "1" ] || return 0
+  for m in monitor0 monitor1 monitor2 monitor3 monitorVNC-0 monitorVirtual-1 \
+           monitorLVDS-1 monitorHDMI-1 monitorDP-1 monitorQXL-0 monitorstd-0; do
+    for ws in workspace0 workspace1 workspace2 workspace3; do
+      b=/backdrop/screen0/$m/$ws
+      xfconf-query -c xfce4-desktop -p "$b/last-image" -n -t string -s "$W" 2>/dev/null || true
+      xfconf-query -c xfce4-desktop -p "$b/image-style" -n -t int -s 5 2>/dev/null || true
+      xfconf-query -c xfce4-desktop -p "$b/image-show" -n -t bool -s true 2>/dev/null || true
+    done
+  done
+  xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s false 2>/dev/null || true
+  xfdesktop --reload >/dev/null 2>&1 || true
+  echo "[wall] forced $W" >/dev/ttyS0 2>/dev/null
+}
+force_wall
 
 # ---- 桌面图标：此电脑 / 文件系统（缺失时自动补，隐藏用改名 .hidden 实现）
 mkdir -p "$HOME/Desktop"

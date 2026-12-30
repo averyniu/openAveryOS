@@ -22,6 +22,7 @@ say "start DISPLAY=$DISPLAY"
 
 # xfwm4 需要这个会话目录，缺了会报 "Unable to create session dir" 并影响窗口管理
 mkdir -p "$HOME/.cache/sessions" "$HOME/.local/share/avery" 2>/dev/null
+rm -rf "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/thumbnails" "$HOME/.cache/xfce4" 2>/dev/null
 
 # 1) 设置服务（主题/字体）
 xfsettingsd >>"$LOG" 2>&1 & say "xfsettingsd $!"
@@ -31,14 +32,11 @@ xfwm4 --replace >>"$LOG" 2>&1 & say "xfwm4 $!"
 sleep 1
 
 # 3) 桌面（图标 + 壁纸）—— 用守护循环拉起，退出即重试（部分环境下 xfdesktop 首次会秒退）
-( i=0
-  while [ $i -lt 40 ]; do
-    xfdesktop --disable-wm-check >>"$LOG" 2>&1
-    say "xfdesktop exited rc=$? retry=$i"
-    sleep 1
-    i=$((i+1))
-  done ) &
-say "xfdesktop supervisor $!"
+# 3) 桌面（壁纸 + 图标）—— 用自研桌面层，不再依赖 xfdesktop
+#    原因：xfdesktop 在部分虚拟显卡上启动即 SIGSEGV，壁纸和图标会一起丢。
+#    自研层是 keep_below 全屏窗口，壁纸由它自己画，图标自己摆。
+setsid /usr/local/bin/avery-desktop-icons >>"$LOG" 2>&1 &
+say "desktop-icons layer $!"
 
 # 4) 统一配置（壁纸/主题/关合成/快捷键/给胶囊留边距）
 setsid /usr/local/bin/avery-tune >>"$LOG" 2>&1 & say "avery-tune"

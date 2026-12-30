@@ -112,8 +112,18 @@ def show_on_root(path):
         log("root draw fail %s" % e)
 
 
+def xfconf_alive():
+    """先探测 xfconfd 是否响应：卡死的 xfconfd 会让每个写入耗满 timeout，直接把锁屏拖爆。"""
+    try:
+        r = subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", "/backdrop"],
+                           timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return r.returncode in (0, 1)
+    except Exception:
+        return False
+
+
 def set_wallpaper(path, root=True):
-    for m in desktop_monitors():
+    for m in (desktop_monitors() if xfconf_alive() else []):
         for key, val in (("/image-path", path), ("/image-show", "true"), ("/image-style", "3")):
             try:
                 subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-p", m + key, "-s", val],
@@ -225,7 +235,15 @@ def main():
         pass
     # 设过密码时，开机密码校验由 lightdm greeter（PAM）负责，这里只做"已登录"的锁屏页
     base_img = IMG_AUTHED if need_pw else IMG_NOPW
-    set_wallpaper(base_img if os.path.exists(base_img) else WALL)
+    _img = base_img if os.path.exists(base_img) else WALL
+    # 先立刻把图铺到根窗口（不依赖 xfconfd，保证锁屏页一定看得见且 3 秒必退）
+    show_on_root(_img)
+    # xfconf 那一路只做后台尝试，卡住也不影响解锁
+    try:
+        import threading
+        threading.Thread(target=set_wallpaper, args=(_img,), kwargs={"root": False}, daemon=True).start()
+    except Exception:
+        pass
     log("lock shown need_pw=%s img=%s" % (need_pw, os.path.basename(base_img)))
 
     kb = Keyboard()
@@ -238,7 +256,7 @@ def main():
 
     def show(img):
         if img != shown[0] and os.path.exists(img):
-            set_wallpaper(img)
+            show_on_root(img)
             shown[0] = img
 
     while True:

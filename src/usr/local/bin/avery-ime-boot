@@ -1,0 +1,13 @@
+#!/bin/sh
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 开机把输入法切到中文：最多 6 次，每次间隔 5 秒；已经是中文（"2"）就退出。
+i=0
+while [ $i -lt 6 ]; do
+  out=$(fcitx5-remote 2>/dev/null)
+  [ "$out" = "2" ] && exit 0
+  python3 /opt/avery/avery-ime-boot.py >/dev/null 2>&1 || true
+  i=$((i+1))
+  sleep 5
+done
+exit 0
