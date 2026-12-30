@@ -1,0 +1,63 @@
+# openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
+
+发布日期：2026-12-31　　标签：`v7.1.0`　　作者：牛宗瀚Avery　　许可：GPL-3.0-or-later
+
+## 一个包内含四件，怎么用
+
+| 拿到的东西 | 做什么 |
+| --- | --- |
+| `openAveryOS-7-live.iso` | 刻到 U 盘（`dd if=...iso of=/dev/sdX bs=4M`）→ 开机向导 → 直接进 live 桌面试用，也可以装到硬盘 |
+| `openAveryOS-7.qcow2` | 虚拟机镜像。`qemu-system-x86_64 -m 2048 -smp 2 -hda openAveryOS-7.qcow2`，或 Virt-Manager / VMware 里导入 |
+| `openAveryOS-7-功能与优势说明.docx` | 完整功能说明书（功能、优点、许可、实测限制都在里面） |
+| `openAveryOS-7-source.zip` / 本文件夹 | 全部源码，解压即可作为工程目录导入任意 AI 编程工具（Vibe Coding / Cursor / Claude Code 等） |
+
+## 校验值（下载后先对一遍）
+
+```
+openAveryOS-7-live.iso   2628976640 B   3eba4abea1fefc7e9b3961509ba508dea1f7c5045a8b4d2b65257a7303700768
+openAveryOS-7.qcow2      7370899456 B   143c7dcfcb64f7f2bdb9f374ab2d81cd61135bc7cd427f22a180744aa307edb7
+```
+
+## 这版做了什么
+
+- **品牌彻底去上游**：`/etc/lsb-release`、`issue`、`issue.net`、`motd`、`os-release` 全部是 openAveryOS 7 (Aurora)，TTY 横幅与系统信息里不出现上游发行版名。
+- **桌面壳自研化**：xfdesktop 在虚拟显卡上稳定 SIGSEGV，已用自研桌面层 `avery-desktop-icons`（Cairo 画壁纸 + 左列 6 图标）替换，锁屏脚本不再等 xfdesktop。
+- **胶囊任务栏**：底部一栏放应用格、搜索、任务中心、总菜单、常用应用、系统托盘、时钟；最右侧多一个「总菜单」按钮，按一下划出二级菜单（消息侧栏 / 输入法 / 音量进度条 / 电池（仅笔记本显示）/ 任务中心 / 快速截屏 / 录屏 / 系统设置）。
+- **兼容层**：工具箱 →「兼容层」提供 Wine 与 Waydroid 的一键安装器（可选装，不进 ISO 体积）。
+- **AveryAI**：本地网关 `127.0.0.1:8765`（`/health`、`/v1/models`、`/v1/chat/completions`、`/v1/usage`），支持接入 workbuddy 之类的客户端按额度调用，也能挂本地大模型。
+- **系统应用防删除**：系统自带开源软件受 `avery-guard-apps` 保护，误删会被拦下并提示。
+- **光标精度**：关闭指针加速、光标 32px（`avery-pointer`）。
+
+## 已知限制（不美化）
+
+| 项 | 状态 |
+| --- | --- |
+| 开机默认中文输入法 | 开机后仍是 English 状态，点一次胶囊「输入法」或按 `Ctrl+Space` 即切中文，之后全局保持 |
+| 30 秒开机 | 未达成。QEMU 纯软件模拟 40–60 秒，真机 SSD 未实测 |
+| Wine 跑 .exe、Waydroid 跑 APK | 安装器就绪，尚未跑通真实程序 |
+| `Ctrl+Alt+Q` | 第一次按常常不生效，需要再按一次 |
+
+## 怎么改、怎么重新出镜像
+
+```bash
+# 1. 装工具
+sudo apt-get install -y squashfs-tools xorriso mtools grub-pc-bin qemu-utils fuse2fs
+
+# 2. 改源码
+#    自研层在 src/ 下（opt/avery/*.py、usr/local/bin/avery-*、etc/*、home/avery/.*）
+#    改完注入到根文件系统镜像
+sudo python3 scripts/inject.py            # 把 src/ 同步进 part30.img
+
+# 3. 出 raw 盘 / qcow2
+bash scripts/mkraw.sh 103                  # -> build/AveryOS-103.img
+qemu-img convert -O qcow2 build/AveryOS-103.img openAveryOS-7.qcow2
+
+# 4. 出 ISO
+bash scripts/iso7.sh                       # -> build/openAveryOS-7-live.iso
+```
+
+## 许可与商业授权
+
+- 社区版：**GPL-3.0-or-later**，可自由使用、修改、再分发；衍生作品必须以相同协议开源并保留署名。
+- 商业授权：企业要闭源集成、二次销售，需另行购买商业许可（见 `LICENSE-COMMERCIAL.md`）。
+- 第三方组件清单与许可审计：`docs/THIRD-PARTY.md`。
