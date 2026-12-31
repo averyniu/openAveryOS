@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Avery 硬件自动适配
+Comment=按硬件画像自动选择虚拟机/真机配置档
+Exec=sh -c "sleep 3; avery-adapt apply"
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

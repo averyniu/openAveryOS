@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Avery 输入法唤醒
+Comment=开机把 fcitx5 切到拼音，避免冷启动停在英文
+Exec=sh -c "sleep 4; fcitx5-remote -o >/dev/null 2>&1; sleep 1; fcitx5-remote -s pinyin >/dev/null 2>&1"
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

@@ -505,6 +505,11 @@ class Dock(Gtk.Window):
         self.autohide = bool(L.load_json("dock.json", {}).get("autohide", False))
         self.thumb = None
         self.thumb_timer = 0
+        self.perf_low = False
+        try:
+            self.perf_low = open(os.path.expanduser("~/.config/avery/perf")).read().strip() == "low"
+        except Exception:
+            pass
         self.more_btn = None
         self.win_rows = []
         self.connect("destroy", Gtk.main_quit)
@@ -515,7 +520,7 @@ class Dock(Gtk.Window):
         round_window(self)
         # 首帧防黑：窗口映射后立即强制整窗重绘若干次（合成器就绪前容易只画形状不画内容）
         self.connect("map-event", self._on_map)
-        for _ms in (60, 200, 450, 900, 1500, 2400):
+        for _ms in (120, 600):
             GLib.timeout_add(_ms, self._kick)
         GLib.idle_add(self.bootstrap)
         GLib.timeout_add_seconds(2, self.tick)
@@ -814,6 +819,7 @@ class Dock(Gtk.Window):
         if changed:
             self.box.queue_resize()
             GLib.idle_add(self.place)
+            GLib.timeout_add(160, self._apply_shape)
         return True
 
     def win_class(self, wid):
@@ -934,6 +940,8 @@ class Dock(Gtk.Window):
         self.more_pop = None
 
     def win_hover_on(self, w, e, wid):
+        if self.perf_low:          # 低性能档：不抓缩略图，省掉每次悬停的一次整窗截图
+            return False
         self.cancel_thumb_hide()
         title = dict(getattr(self, "win_rows", [])).get(wid, "")
         if not title:
@@ -958,24 +966,55 @@ class Dock(Gtk.Window):
             self.thumb.hide()
         return False
 
+    def wm_state(self, wid):
+        out = sh("xprop -id %s _NET_WM_STATE 2>/dev/null" % wid)
+        return out or ""
+
+    def is_hidden(self, wid):
+        return "HIDDEN" in self.wm_state(wid).upper()
+
+    def is_active(self, wid):
+        out = sh("xprop -root _NET_ACTIVE_WINDOW 2>/dev/null")
+        return wid.lower() in (out or "").lower()
+
+    def restore(self, wid):
+        """先摘掉 hidden 再激活——只调 -a 对已最小化的窗口无效，这就是"点了没反应"的原因。"""
+        sh("wmctrl -i -r %s -b remove,hidden" % wid)
+        sh("wmctrl -i -a %s" % wid)
+        sh("wmctrl -i -R %s" % wid)
+
+    def minimize(self, wid):
+        sh("wmctrl -i -r %s -b add,hidden" % wid)
+
     def win_button_event(self, w, e, wid):
         if e.button == 1:
-            # 左键：激活/还原窗口（此前未处理，点胶囊里的窗口按钮没反应）
-            sh("wmctrl -i -a " + wid)
-            GLib.timeout_add(300, self.refresh_windows)
+            if self.is_hidden(wid):
+                self.restore(wid)          # 最小化 → 还原
+            elif self.is_active(wid):
+                self.minimize(wid)         # 已是当前窗口 → 最小化
+            else:
+                sh("wmctrl -i -a " + wid)  # 其它窗口 → 切过去
+            GLib.timeout_add(320, self.refresh_windows)
             return True
         if e.button == 2:
             sh("wmctrl -i -c " + wid)
             return True
         if e.button == 3:
             m = Gtk.Menu()
-            for label, cmd in (("激活到当前工作区", "wmctrl -i -a " + wid),
-                               ("最小化到胶囊", "wmctrl -i -r %s -b add,hidden" % wid),
-                               ("关闭窗口", "avery-kill --soft %s" % wid),
-                               ("强制结束进程", "avery-kill %s" % wid)):
+            hidden = self.is_hidden(wid)
+            items = []
+            if hidden:
+                items.append(("还原窗口", "wmctrl -i -r %s -b remove,hidden; wmctrl -i -a %s" % (wid, wid)))
+            else:
+                items.append(("最小化到胶囊", "wmctrl -i -r %s -b add,hidden" % wid))
+            items.append(("激活到当前工作区", "wmctrl -i -a " + wid))
+            items.append(("关闭软件（退出进程）", "avery-kill --soft %s || wmctrl -i -c %s" % (wid, wid)))
+            items.append(("强制结束进程", "avery-kill %s" % wid))
+            for label, cmd in items:
                 it = Gtk.MenuItem(label=label)
                 it.connect("activate", lambda _w, c=cmd: (L.spawn(c), GLib.timeout_add(400, self.refresh_windows)))
                 m.append(it)
+            m.append(Gtk.SeparatorMenuItem())
             it = Gtk.MenuItem(label="固定到胶囊（右键可取消）")
             it.connect("activate", lambda _w: self.pin_window(wid))
             m.append(Gtk.SeparatorMenuItem())
@@ -992,21 +1031,44 @@ class Dock(Gtk.Window):
         req = self.get_preferred_size()[1]
         w, h = max(req.width, 240), max(req.height, 60)
         alloc = self.get_allocation()
-        if alloc.width > 1 and (abs(alloc.width - w) > 1 or abs(alloc.height - h) > 1):
+        need = alloc.width <= 1 or abs(alloc.width - w) > 1 or abs(alloc.height - h) > 1
+        if need:
             self.resize(w, h)
-            GLib.timeout_add(120, self._redraw_after_resize)
-            GLib.timeout_add(130, self.place)
+            # 先让尺寸生效，下一轮再用真实宽度居中；否则会用旧宽度算出偏移
+            GLib.timeout_add(90, self._center)
+            return False
+        self._center()
+        return False
+
+    def _center(self):
+        scr = self.get_screen()
+        W, H = scr.get_width(), scr.get_height()
+        alloc = self.get_allocation()
+        w, h = alloc.width, alloc.height
+        if w <= 1 or h <= 1:
+            return False
         x = max(0, (W - w) // 2)
         y = (H - h - 10) if self.visible_now else (H + 8)
-        pos = self.get_position()
-        if pos != (x, y):
-            self.move(x, y)
+        self.move(x, y)
+        GLib.idle_add(self._apply_shape)
         return False
 
     def _on_map(self, *a):
         self._kick()
         for d in (60, 200, 500, 1200, 2500):
             GLib.timeout_add(d, self.place)
+        return False
+
+    def _apply_shape(self):
+        """按当前分配尺寸重算圆角区域。窗口移动/变宽后必须重算，
+        否则会残留旧形状——这是胶囊出现黑边、缺角、只露半截的直接原因。"""
+        try:
+            w = self.get_allocated_width(); h = self.get_allocated_height()
+            reg = round_region(w, h, RADIUS)
+            if reg:
+                self.shape_combine_region(reg)
+        except Exception:
+            pass
         return False
 
     def _kick(self):

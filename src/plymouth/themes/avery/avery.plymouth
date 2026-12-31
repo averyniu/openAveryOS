@@ -1,6 +1,6 @@
 [Plymouth Theme]
-Name=Avery OS
-Description=Avery OS 启动画面
+Name=openAveryOS
+Description=openAveryOS 7 (Aurora) 启动画面
 ModuleName=script
 
 [script]

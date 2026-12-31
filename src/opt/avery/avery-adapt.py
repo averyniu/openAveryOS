@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""按硬件画像自动适配：虚拟机走"省电省帧"档，真机走"硬件合成"档。可回滚。"""
+import json, os, shutil, subprocess, sys, time
+
+LOG = '/var/log/avery/adapt.log'
+CAPS = '/usr/share/avery/capabilities.json'
+PROFILE_VM = {
+    'xfwm4/general/use_compositing': 'false',
+    'xfwm4/general/show_frame_shadow': 'false',
+    'xfwm4/general/show_popup_shadow': 'false',
+    'xfwm4/general/vblank_mode': 'off',
+}
+PROFILE_HW = {
+    'xfwm4/general/use_compositing': 'true',
+    'xfwm4/general/show_frame_shadow': 'true',
+    'xfwm4/general/show_popup_shadow': 'true',
+    'xfwm4/general/vblank_mode': 'glx',
+}
+
+
+def sh(cmd):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=10)
+    except Exception:
+        return None
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, 'a') as f:
+            f.write('%s %s\n' % (time.strftime('%F %T'), msg))
+    except Exception:
+        pass
+
+
+def hw():
+    for p in ('/run/avery/hw.json', os.path.expanduser('~/.cache/avery/hw.json')):
+        if os.path.exists(p):
+            try:
+                return json.load(open(p))
+            except Exception:
+                pass
+    out = sh('avery-hwdetect').stdout if shutil.which('avery-hwdetect') else ''
+    try:
+        return json.loads(out)
+    except Exception:
+        return {'arch': 'unknown', 'vm': False, 'mem_mb': 4096, 'gpu_paravirt': False}
+
+
+WALL_HD = '/usr/share/backgrounds/avery-wallpaper.png'
+WALL_SD = '/usr/share/backgrounds/avery-wallpaper-720.jpg'
+
+
+def set_wallpaper(path):
+    sh('for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E "last-image$"); do '
+       'xfconf-query -c xfce4-desktop -p "$k" -s %s >/dev/null 2>&1; done' % path)
+    log('wallpaper -> %s' % path)
+
+
+def set_perf(mode):
+    try:
+        d = os.path.expanduser('~/.config/avery')
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'perf'), 'w').write(mode)
+        log('perf mode=%s' % mode)
+    except Exception:
+        pass
+
+
+def set_zram(on):
+    if shutil.which('avery-zram'):
+        sh('avery-zram %s' % ('on' if on else 'off'))
+        log('zram %s' % ('on' if on else 'off'))
+
+
+def apply_profile(prof, tag):
+    for k, v in prof.items():
+        sh('xfconf-query -c xfce4-keyboard-shortcuts -p %s >/dev/null 2>&1' % k)
+        r = sh('xfconf-query -c xfwm4 -p /%s -n -t bool -s %s' % (k, v))
+        if r is None or r.returncode != 0:
+            sh('xfconf-query -c xfwm4 -p /%s -n -t string -s %s' % (k, v))
+        log('set %s=%s (%s)' % (k, v, tag))
+
+
+def write_caps(h, tag):
+    caps = {
+        'arch': h.get('arch'), 'env': 'vm' if h.get('vm') else 'bare', 'profile': tag,
+        'mem_mb': h.get('mem_mb'),
+        'features': {
+            'wine_exe': {'state': 'ok' if h.get('wine') and not h.get('vm') else 'limited',
+                         'reason': '虚拟机内无 3D 且 rpcss 受限，建议真机使用'},
+            'waydroid_apk': {'state': 'ok' if not h.get('vm') else 'limited',
+                             'reason': '需要内核 binder，虚拟机内可能不可用'},
+            'compositing': {'state': 'on' if tag == 'hw' else 'off',
+                            'reason': '虚拟机软件渲染，关闭合成以保帧率'},
+            'dynamic_wallpaper': {'state': 'on' if tag == 'hw' else 'off',
+                                  'reason': '内存/GPU 不足时降低壁纸开销'},
+        },
+    }
+    try:
+        os.makedirs(os.path.dirname(CAPS), exist_ok=True)
+        json.dump(caps, open(CAPS, 'w'), ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    log('caps written: %s profile=%s' % (CAPS, tag))
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else 'apply'
+    h = hw()
+    if cmd == 'status':
+        print(json.dumps(h, ensure_ascii=False, indent=2))
+        if os.path.exists(CAPS):
+            print(open(CAPS).read())
+        return
+    if cmd == 'rollback':
+        apply_profile(PROFILE_HW, 'rollback')
+        print('已回滚到硬件合成档')
+        return
+    tag = 'vm' if h.get('vm') else 'hw'
+    apply_profile(PROFILE_VM if tag == 'vm' else PROFILE_HW, tag)
+    if tag == 'vm':
+        set_wallpaper(WALL_SD if os.path.exists(WALL_SD) else WALL_HD)
+        set_perf('low')
+        if (h.get('mem_mb') or 0) < 5120:
+            set_zram(True)
+    else:
+        set_wallpaper(WALL_HD)
+        set_perf('high')
+        set_zram(False)
+        # 半虚拟化显卡（virtio-gpu/virgl）：明确走硬件合成路径
+        if h.get('gpu_paravirt'):
+            try:
+                os.makedirs('/etc/environment.d', exist_ok=True)
+                open('/etc/environment.d/avery-gpu.conf', 'w').write(
+                    'MESA_LOADER_DRIVER_OVERRIDE=virpipe\nLIBGL_ALWAYS_SOFTWARE=0\n')
+                log('virgl hint written (paravirt gpu)')
+            except Exception:
+                pass
+    write_caps(h, tag)
+    print('适配完成：%s 档（vm=%s, arch=%s）' % (tag, h.get('vm'), h.get('arch')))
+
+
+if __name__ == '__main__':
+    main()

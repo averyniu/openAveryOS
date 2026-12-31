@@ -39,11 +39,11 @@ STEPS = {
     "wine": {
         "name": "Wine（运行 Windows .exe）",
         "desc": "安装 wine64 + wine32（启用 i386 架构），装完可直接双击 .exe。约 300MB。",
-        "check": lambda: has("wine") or has("wine64"),
+        "check": lambda: has("avery-wine") or has("wine"),
         "cmd": ("sudo -n dpkg --add-architecture i386; sudo -n apt-get update; "
                 "sudo -n apt-get install -y --install-recommends wine64 wine32:i386 "
                 "winetricks; wine --version"),
-        "after": "已装好：应用菜单 →「Wine 兼容层」，或直接双击 .exe",
+        "after": "已装好：应用菜单 →「Wine 兼容层」，或直接双击 .exe（中文程序建议用 avery-wine 启动）",
     },
     "waydroid": {
         "name": "Waydroid（运行安卓 APK）",

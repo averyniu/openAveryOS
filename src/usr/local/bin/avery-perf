@@ -1,0 +1,28 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 量化性能验收：空闲 CPU / 胶囊内存 / 合成状态 / 壁纸分辨率。达标返回 0。
+CPU_MAX=${CPU_MAX:-8}
+DOCK_MEM_MAX=${DOCK_MEM_MAX:-80}
+idle_cpu=$(top -bn1 | awk '/^%Cpu/{print int(100-$8)}')
+dock_pid=$(pgrep -f "avery-dock.py" | head -1)
+if [ -n "$dock_pid" ]; then
+  dock_mem=$(ps -o rss= -p "$dock_pid" | awk '{printf "%d", $1/1024}')
+else
+  dock_mem=0
+fi
+comp=$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unknown)
+wall=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$' | head -1 | xargs -r -I{} xfconf-query -c xfce4-desktop -p {})
+perf=$(cat "$HOME/.config/avery/perf" 2>/dev/null || echo unknown)
+fail=0
+[ "$idle_cpu" -gt "$CPU_MAX" ] && fail=1
+[ "$dock_mem" -gt "$DOCK_MEM_MAX" ] && fail=1
+echo "{"
+echo "  \"idle_cpu_percent\": $idle_cpu, \"limit\": $CPU_MAX,"
+echo "  \"dock_rss_mb\": $dock_mem, \"limit\": $DOCK_MEM_MAX,"
+echo "  \"compositing\": \"$comp\","
+echo "  \"wallpaper\": \"$wall\","
+echo "  \"perf_mode\": \"$perf\","
+echo "  \"result\": \"$([ $fail -eq 0 ] && echo PASS || echo FAIL)\""
+echo "}"
+[ $fail -eq 0 ]

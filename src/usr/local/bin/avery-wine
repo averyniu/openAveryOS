@@ -1,0 +1,14 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# 中文友好的 Wine 启动器：预置字体映射 + 屏蔽会拖垮初始化的可选组件
+export WINEDLLOVERRIDES="mscoree,mshtml="
+FONT_DIR="$HOME/.wine/drive_c/windows/Fonts"
+mkdir -p "$FONT_DIR" 2>/dev/null
+for f in /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc /usr/share/fonts/truetype/arphic/uming.ttc; do
+  [ -f "$f" ] && ln -sf "$f" "$FONT_DIR/$(basename "$f")" 2>/dev/null
+done
+if [ ! -d "$HOME/.wine/drive_c/windows" ]; then
+  /usr/bin/wineboot -i >/dev/null 2>&1 || true
+fi
+exec /usr/bin/wine "$@"

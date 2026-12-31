@@ -67,6 +67,8 @@ SHORTCUTS="
 /commands/custom/<Primary><Shift>Escape|avery-taskmgr
 /commands/custom/<Primary><Alt>t|xfce4-terminal
 /commands/custom/<Primary><Alt>s|avery-search
+/commands/custom/<Primary><Alt>q|avery-quickmenu --toggle
+/commands/custom/<Primary><Alt>c|avery-control-center --toggle
 /commands/custom/<Primary><Alt>p|avery-settings
 /commands/custom/<Primary><Alt>Delete|xfce4-session-logout
 /commands/custom/<Primary><Alt>o|avery-organize
