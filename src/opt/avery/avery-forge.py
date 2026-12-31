@@ -234,11 +234,19 @@ def build(code, name, ask_perms=True):
     d = os.path.join(APPDIR, slug)
     os.makedirs(d, exist_ok=True)
     f = os.path.join(d, "main.py")
-    with open(f, "w", encoding="utf-8") as fh:
-        fh.write(code if code.endswith("\n") else code + "\n")
-    rc = subprocess.run(["python3", "-m", "py_compile", f], capture_output=True, text=True)
-    if rc.returncode != 0:
-        return None, "语法检查未通过：\n" + rc.stderr[-600:]
+    # 先在临时目录编译：语法不通过绝不覆盖已能用的旧应用，也不留半成品
+    import tempfile, shutil
+    tmpd = tempfile.mkdtemp(prefix="avery-forge-")
+    tmpf = os.path.join(tmpd, "main.py")
+    try:
+        with open(tmpf, "w", encoding="utf-8") as fh:
+            fh.write(code if code.endswith("\n") else code + "\n")
+        rc = subprocess.run(["python3", "-m", "py_compile", tmpf], capture_output=True, text=True)
+        if rc.returncode != 0:
+            return None, "语法检查未通过，未写入应用目录：\n" + rc.stderr[-600:]
+        shutil.copyfile(tmpf, f)
+    finally:
+        shutil.rmtree(tmpd, ignore_errors=True)
     os.makedirs(os.path.expanduser("~/.local/share/applications"), exist_ok=True)
     desk = os.path.expanduser("~/.local/share/applications/avery-app-%s.desktop" % slug)
     with open(desk, "w", encoding="utf-8") as fh:
@@ -270,14 +278,17 @@ def make(prompt, tpl=None, run=True):
     if path is None:
         return None, err
     if run:
-        subprocess.Popen(["/usr/bin/python3", path])
+        try:
+            subprocess.Popen(["/usr/bin/python3", path], start_new_session=True)
+        except Exception as e:
+            return path, "应用已生成，但启动失败：%s" % e
     return path, ""
 
 
 def gui():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk
+    from gi.repository import Gtk, Gdk, GLib
 
     win = Gtk.Window(title="Avery 应用工坊")
     win.set_default_size(760, 620)
@@ -328,20 +339,54 @@ def gui():
         self_status.set_text(msg.split("\n")[0][:80])
 
     def self_run(tpl):
+        # 内置模板是自家代码，可以直接跑，但失败要如实报
         p, err = make("", tpl=tpl)
-        say(("已生成并启动：%s" % p) if p else err)
+        say(("已生成并启动：%s" % p) if p else ("模板生成失败：%s" % err))
+
+    def ask_run(code_hint):
+        """AI 生成的代码会以当前用户身份运行，首次运行必须让用户明确同意。"""
+        d = Gtk.MessageDialog(transient_for=win, modal=True,
+                              message_type=Gtk.MessageType.WARNING,
+                              buttons=Gtk.ButtonsType.NONE,
+                              text="生成的程序将以你的身份运行")
+        d.format_secondary_text(
+            "它由模型生成，未经过人工审核：可以读写你的文件、访问网络。\n"
+            "请确认你理解要做什么再运行；不确定就选「只保存不运行」。")
+        d.add_button("只保存不运行", Gtk.ResponseType.CANCEL)
+        d.add_button("保存并运行", Gtk.ResponseType.OK)
+        ok = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        return ok
 
     def go(*_):
+        import threading
         buf = tv.get_buffer()
         prompt = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).strip()
         if not prompt:
             say("先写一句需求，例如：一个能把照片批量改名的工具")
             return
-        self_status.set_text("正在生成，请稍候…")
-        while Gtk.events_pending():
-            Gtk.main_iteration()
-        p, err = make(prompt)
-        say(("已生成并启动：%s\n\n可在「应用 → 全部应用」或桌面搜索里找到它。" % p) if p else ("生成失败：\n" + err))
+        self_status.set_text("正在生成，请稍候…（窗口不会卡住）")
+        b.set_sensitive(False)
+
+        def work():
+            p, err = make(prompt, run=False)
+            def done():
+                b.set_sensitive(True)
+                if not p:
+                    say("生成失败：\n" + err)
+                    return
+                if ask_run(p):
+                    try:
+                        subprocess.Popen(["/usr/bin/python3", p], start_new_session=True)
+                        tip = "已生成并运行：%s"
+                    except Exception as e:
+                        tip = "已生成，但启动失败（%s）：%%s" % e
+                    say(tip % p + "\n\n可在「应用 → 全部应用」或桌面搜索里找到它。")
+                else:
+                    say("已生成，未运行：%s\n需要时到 ~/应用 里手动启动。" % p)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
 
     bar = Gtk.Box(spacing=8)
     outer.pack_start(bar, False, False, 0)

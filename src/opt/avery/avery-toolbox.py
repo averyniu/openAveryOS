@@ -46,11 +46,11 @@ CSS = b"""
 
 
 # ------------------------------------------------------------------ 工具
-def sh(cmd, timeout=120):
+def sh(cmd, timeout=120, env=None):
     """执行命令，返回 (rc, 合并输出)"""
     try:
         p = subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, env=env)
         out = (p.stdout or "") + (p.stderr or "")
         return p.returncode, out.strip()
     except subprocess.TimeoutExpired:
@@ -135,6 +135,57 @@ def _q(text):
     return shlex.quote(text)
 
 
+def _launch(ex):
+    """按 .desktop 的 Exec 直接 exec（不经 shell）：路径带空格、带引号都不会被拆错，
+    也不会把 Exec 里的 & | ; 当成 shell 语法执行。"""
+    import shlex
+    try:
+        argv = shlex.split(ex)
+    except Exception:
+        return False
+    if not argv:
+        return False
+    try:
+        subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return True
+    except Exception:
+        return False
+
+
+def _gpg_pre(pw):
+    """把口令写进 0600 临时文件，供 gpg --passphrase-file 读取；
+    口令不会出现在 argv（ps 可见）或 shell 命令里。"""
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="avery-gpg-")
+    os.chmod(path, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write((pw or "") + "\n")
+    return path
+
+
+def _gpg(pw, args):
+    """口令不放进 argv（ps 可见）也不放进 shell 字符串：写进 0600 临时文件，
+    用 --passphrase-file 读取，结束即删。"""
+    import tempfile
+    fd, path = tempfile.mkstemp(prefix="avery-gpg-")
+    try:
+        os.chmod(path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(pw + "\n")
+        cmd = ["gpg", "--batch", "--yes", "--pinentry-mode", "loopback",
+               "--passphrase-file", path] + args
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+    except Exception as e:
+        return 1, "gpg 执行失败：%s" % e
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 # ------------------------------------------------------------------ 动作定义
 # field: none | file | files | dir | text:<key>:<label>:<default>
 INDUSTRIES = [
@@ -157,9 +208,9 @@ INDUSTRIES = [
                             a["file"].rsplit(".", 1)[0] + "-页"]),
         dict(id="rename", t="批量重命名", d="按“前缀-序号”重排目录内文件，避免人工一个个改",
              f="dir", run=lambda a: b(
-                 'cd "%s" && i=1; for f in *; do [ -f "$f" ] || continue; '
-                 'ext="${f##*.}"; mv -n "$f" "%s-$(printf %%03d $i).$ext"; i=$((i+1)); done; '
-                 'ls -1 | head -20' % (a["dir"], a["prefix"]))),
+                 'cd %s || exit 2; i=1; for f in *; do [ -f "$f" ] || continue; '
+                 'ext="${f##*.}"; mv -n -- "$f" "%s-$(printf %%03d $i).$ext"; i=$((i+1)); done; '
+                 'ls -1 | head -20' % (_q(a["dir"]), a["prefix"]))),
     ]),
     ("edu", "教育课堂", "备课、上课、录课、布置作业需要的轻量工具", [
         dict(id="shot", t="全屏截图", d="立即截取整屏，存到图片目录，方便做课件",
@@ -181,21 +232,21 @@ INDUSTRIES = [
     ("design", "设计创意", "做图前后的批量处理，省掉几百次手工点击", [
         dict(id="imgconv", t="图片批量转格式", d="整个目录统一转 PNG / JPG / WEBP",
              f="dir", run=lambda a: b(
-                 'cd "%s"; n=0; for f in *.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff; do '
+                 'cd %s || exit 2; n=0; for f in *.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff; do '
                  '[ -f "$f" ] || continue; convert "$f" "${f%%.*}.%s" && n=$((n+1)); done; '
-                 'echo "转换完成：$n 个"' % (a["dir"], a["fmt"].lower()))),
+                 'echo "转换完成：$n 个"' % (_q(a["dir"]), a["fmt"].lower()))),
         dict(id="resize", t="批量缩放", d="按宽度等比缩放（做网页图、电商主图常用）",
              f="dir", run=lambda a: b(
-                 'cd "%s"; mkdir -p resized; n=0; for f in *.jpg *.jpeg *.png *.webp; do '
+                 'cd %s || exit 2; mkdir -p resized; n=0; for f in *.jpg *.jpeg *.png *.webp; do '
                  '[ -f "$f" ] || continue; convert "$f" -resize %sx resized/"$f" && n=$((n+1)); done; '
-                 'echo "缩放完成：$n 个 → resized/"; ls resized | head -10' % (a["dir"], a["w"]))),
+                 'echo "缩放完成：$n 个 → resized/"; ls resized | head -10' % (_q(a["dir"]), a["w"]))),
         dict(id="watermark", t="批量加水印", d="右下角加文字水印，内部资料、样品图防外流",
              f="dir", run=lambda a: b(
-                 'cd "%s"; mkdir -p watermarked; n=0; '
+                 'cd %s || exit 2; mkdir -p watermarked; n=0; '
                  'for f in *.jpg *.jpeg *.png; do [ -f "$f" ] || continue; '
                  'convert "$f" -gravity southeast -fill "rgba(255,255,255,0.65)" '
                  '-pointsize 28 -annotate +24+24 "%s" watermarked/"$f" && n=$((n+1)); done; '
-                 'echo "已加水印：$n 个 → watermarked/"' % (a["dir"], a["text"]))),
+                 'echo "已加水印：$n 个 → watermarked/"' % (_q(a["dir"]), a["text"]))),
         dict(id="font", t="安装字体", d="把 .ttf/.otf 装进系统字体目录，设计/排版立即可用",
              f="files", ext="字体|*.ttf;*.otf;*.ttc",
              run=lambda a: b('mkdir -p ~/.fonts; cp -n %s ~/.fonts/; fc-cache -f >/dev/null 2>&1; '
@@ -211,9 +262,9 @@ INDUSTRIES = [
                  'echo "私钥：$k"; echo "公钥："; cat "$k.pub"' % (TS(), a["mail"]))),
         dict(id="gitinit", t="目录纳入 Git", d="初始化仓库并做第一次提交（本地，不联网）",
              f="dir", run=lambda a: b(
-                 'cd "%s"; git init -q 2>/dev/null; git add -A; '
+                 'cd %s || exit 2; git init -q 2>/dev/null; git add -A; '
                  'git -c user.name=Avery -c user.email=avery@localhost commit -qm "init: %s" 2>&1 | tail -3; '
-                 'git log --oneline -3; git status -s | head -5' % (a["dir"], TS()))),
+                 'git log --oneline -3; git status -s | head -5' % (_q(a["dir"]), TS()))),
         dict(id="ports", t="端口占用", d="列出本机监听端口与对应进程，排查“端口被占”",
              f="none", run=lambda a: b("ss -ltnp 2>/dev/null | head -25")),
         dict(id="scaffold", t="生成项目骨架", d="建目录 + README + 入口文件，开工不用从空文件夹开始",
@@ -244,17 +295,17 @@ INDUSTRIES = [
     ("public", "公共事务", "政务、法务、医疗这类“要留痕、要归档”的场景", [
         dict(id="archive", t="文档归档整理", d="按文件类型自动分目录，并生成 manifest 索引表",
              f="dir", run=lambda a: b(
-                 'cd "%s"; for f in *; do [ -f "$f" ] || continue; '
+                 'cd %s || exit 2; for f in *; do [ -f "$f" ] || continue; '
                  'e="${f##*.}"; [ "$f" = "$e" ] && e=其他; mkdir -p "$e"; '
                  'mv -n "$f" "$e"/ 2>/dev/null; done; '
                  '{ echo "相对路径,大小(字节),修改时间"; '
                  'find . -type f ! -name manifest.csv -printf "%%P,%%s,%%TY-%%Tm-%%Td %%TH:%%TM\\n"; } > manifest.csv; '
-                 'echo "归档完成，索引：$(pwd)/manifest.csv"; head -8 manifest.csv' % a["dir"])),
+                 'echo "归档完成，索引：$(pwd)/manifest.csv"; head -8 manifest.csv' % _q(a["dir"]))),
         dict(id="hash", t="文件指纹清单", d="对目录内每个文件算 SHA256，做证据固化与防篡改", f="dir",
              run=lambda a: b(
-                 'cd "%s"; find . -type f -print0 | sort -z | xargs -0 sha256sum > 指纹-%s.txt 2>/dev/null; '
+                 'cd %s || exit 2; find . -type f -print0 | sort -z | xargs -0 sha256sum > 指纹-%s.txt 2>/dev/null; '
                  'echo "已生成 指纹-%s.txt（$(wc -l < 指纹-%s.txt) 个文件）"; head -4 指纹-%s.txt'
-                 % (a["dir"], TS(), TS(), TS(), TS()))),
+                 % (_q(a["dir"]), TS(), TS(), TS(), TS()))),
         dict(id="report", t="文件清单报表", d="输出名称/大小/时间的 CSV，交给同事或上级查阅", f="dir",
              run=_report_cmd),
     ]),
@@ -300,27 +351,33 @@ for i,h in enumerate(head):
         print("%-14s 数值%d个 合计%.2f 均值%.2f 最大%.2f 空%d" % (h[:14],len(nums),sum(nums),sum(nums)/len(nums),max(nums),empty))
     else:
         print("%-14s 文本%d个 空%d" % (h[:14],len(vals)-empty,empty))
-PY''' .replace('"$1"', '"%s"' % a["file"]))),
+PY''' .replace('"$1"', _q(a["file"])))),
         dict(id="xls2csv", t="表格转 CSV", d="Excel / ODS 转 CSV，便于脚本批处理与入库", f="file",
              ext="表格|*.xls;*.xlsx;*.ods", run=lambda a: ["soffice", "--headless", "--convert-to", "csv",
                                                           "--outdir", os.path.dirname(a["file"]), a["file"]]),
         dict(id="dedup", t="CSV 去重排序", d="去掉重复行并排序，导出干净数据", f="file", ext="表格|*.csv",
-             run=lambda a: b('f="%s"; { head -1 "$f"; tail -n +2 "$f" | sort -u; } > "${f%%.*}-去重.csv"; '
+             run=lambda a: b('f=%s; { head -1 "$f"; tail -n +2 "$f" | sort -u; } > "${f%%.*}-去重.csv"; '
                              'echo "原始 $(wc -l < "$f") 行 → 去重后 $(wc -l < "${f%%.*}-去重.csv") 行"; '
-                             'head -5 "${f%%.*}-去重.csv"' % a["file"])),
+                             'head -5 "${f%%.*}-去重.csv"' % _q(a["file"]))),
     ]),
     ("sec", "安全隐私", "加密、脱敏、防火墙：把“别外泄”落到操作上", [
         dict(id="gpg", t="文件加密", d="对称加密（口令），发给别人前先加一层", f="file",
-             run=lambda a: ["bash", "-lc", 'gpg --batch --yes --passphrase "%s" -c "%s" 2>&1; ls -l "%s.gpg"'
-                            % (a["pw"], a["file"], a["file"])]),
-        dict(id="ungpg", t="文件解密", d="用口令解开 .gpg 文件", f="file", run=lambda a: [
-            "bash", "-lc", 'gpg --batch --yes --passphrase "%s" -o "%s.解密" -d "%s" 2>&1; ls -l "%s.解密"'
-            % (a["pw"], a["file"], a["file"], a["file"])]),
+             run=lambda a: b('r=$(gpg --batch --pinentry-mode loopback --passphrase-file '
+                            '"$AVERY_GPG_PW" -c %s 2>&1); rc=$?; echo "$r"; '
+                            '[ $rc -eq 0 ] && ls -l %s.gpg || echo "加密失败 rc=$rc"'
+                            % (_q(a["file"]), _q(a["file"]))),
+             pre=lambda a: _gpg_pre(a["pw"])),
+        dict(id="ungpg", t="文件解密", d="用口令解开 .gpg 文件", f="file",
+             run=lambda a: b('out=%s.解密; r=$(gpg --batch --pinentry-mode loopback --passphrase-file '
+                            '"$AVERY_GPG_PW" -o "$out" -d %s 2>&1); rc=$?; echo "$r"; '
+                            '[ $rc -eq 0 ] && ls -l "$out" || echo "解密失败 rc=$rc"'
+                            % (_q(a["file"]), _q(a["file"]))),
+             pre=lambda a: _gpg_pre(a["pw"])),
         dict(id="strip", t="去除图片元数据", d="清掉 GPS、机身、时间等 EXIF，发图前脱敏", f="dir",
-             run=lambda a: b('cd "%s"; mkdir -p 脱敏; n=0; '
+             run=lambda a: b('cd %s || exit 2; mkdir -p 脱敏; n=0; '
                              'for f in *.jpg *.jpeg *.png; do [ -f "$f" ] || continue; '
                              'convert "$f" -strip 脱敏/"$f" && n=$((n+1)); done; '
-                             'echo "已脱敏：$n 个 → 脱敏/"' % a["dir"])),
+                             'echo "已脱敏：$n 个 → 脱敏/"' % _q(a["dir"]))),
         dict(id="fw", t="防火墙状态", d="看入站规则是放行还是拒绝，公网机器必查", f="none",
              run=lambda a: b("sudo -n ufw status verbose 2>/dev/null || systemctl is-active ufw 2>/dev/null")),
     ]),
@@ -363,7 +420,7 @@ INDUSTRIES.append(("avery", "Avery 自带工具", "系统自研的一整套工�
          f="none", run=lambda a: b('setsid avery-permctl gui >/dev/null 2>&1 & echo "权限中心已打开"')),
     dict(id="boost", t="加速引擎 · 疾风 Gale", d="三档性能模式，一键提速并释放内存",
          f="none", run=lambda a: b('setsid avery-boost-gui >/dev/null 2>&1 & echo "加速面板已打开"')),
-    dict(id="clean", t="一键清理", d="缓存 / 日志 / 回收站 / 包缓存 / 内存，安全可逆",
+    dict(id="clean", t="一键清理", d="包缓存 / 缓存 / 日志 / 回收站 / 内存，只清可再生成的临时数据（不可还原）",
          f="none", run=lambda a: b('setsid avery-clean-gui >/dev/null 2>&1 & echo "清理面板已打开"')),
     dict(id="wall", t="壁纸与锁屏", d="桌面壁纸与锁屏壁纸分别设置，支持任意本地图片",
          f="none", run=lambda a: b('setsid avery-wallpaper >/dev/null 2>&1 & echo "壁纸设置已打开"')),
@@ -494,13 +551,34 @@ class Card:
             return self.show("请先选择" + ("文件夹" if f == "dir" else "文件"), True)
         if f == "files" and not a["files"]:
             return self.show("请先选择文件", True)
-        cmd = self.spec["run"](a)
+        if f == "files" and len(a["files"]) < 2 and self.spec["id"] == "pdfmerge":
+            return self.show("PDF 合并至少需要选择 2 个文件", True)
+        env, pre = None, None
+        if self.spec.get("pre"):
+            pre = self.spec["pre"](a)
+            env = dict(os.environ, AVERY_GPG_PW=pre)
+        try:
+            cmd = self.spec["run"](a)
+        except Exception as e:
+            if pre:
+                try:
+                    os.remove(pre)
+                except OSError:
+                    pass
+            return self.show("参数不完整：%s" % e, True)
         self.show("执行中…", False, True)
-        threading.Thread(target=self._worker, args=(cmd,), daemon=True).start()
+        threading.Thread(target=self._worker, args=(cmd, env, pre), daemon=True).start()
 
-    def _worker(self, cmd):
+    def _worker(self, cmd, env=None, pre=None):
         t0 = time.time()
-        rc, out = sh(cmd, timeout=900)
+        try:
+            rc, out = sh(cmd, timeout=900, env=env)
+        finally:
+            if pre:
+                try:
+                    os.remove(pre)
+                except OSError:
+                    pass
         dt = time.time() - t0
         tail = out.strip().splitlines()[-8:]
         msg = ("✔ 完成（%.1fs）\n" % dt if rc == 0 else "✘ 失败 rc=%s（%.1fs）\n" % (rc, dt)) \
@@ -652,7 +730,7 @@ class Win(Gtk.Window):
                 bb.pack_start(lb, False, False, 0)
                 b.add(bb)
                 b.set_tooltip_text("%s\n%s" % (a["_name"], a.get("Comment") or a.get("_exec", "")))
-                b.connect("clicked", lambda _w, ex=a.get("_exec", ""): sh("%s >/dev/null 2>&1 &" % ex, 5))
+                b.connect("clicked", lambda _w, ex=a.get("_exec", ""): _launch(ex))
                 flow.add(b)
                 shown += 1
             wrap.pack_start(flow, False, False, 0)

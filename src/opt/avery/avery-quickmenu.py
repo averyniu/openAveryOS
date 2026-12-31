@@ -144,17 +144,30 @@ def windows_list():
     ws = []
     for line in out.splitlines():
         parts = line.split(None, 3)
-        if len(parts) >= 4:
-            ws.append((parts[0], parts[3]))
+        if len(parts) < 4:
+            continue
+        title = parts[3].strip()
+        if not title:
+            continue
+        # 过滤自身界面：胶囊、快捷菜单、启动器、桌面层、任务管理器标题栏等
+        low = title.lower()
+        if any(k in low for k in ("avery dock", "快捷菜单", "启动器", "avery launcher",
+                                  "avery 桌面", "avery桌面", "desktop")):
+            continue
+        ws.append((parts[0], title))
     return ws
 
 
 def activate_window(win_id):
+    # 已最小化窗口先还原，再激活；否则任务中心点了没有反应。
+    sh(["wmctrl", "-i", "-r", win_id, "-b", "remove,hidden"])
     sh(["wmctrl", "-i", "-a", win_id])
 
 
 # ---------------- 录屏 ----------------
-REC_PID_FILE = "/tmp/avery-rec.pid"
+_REC_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+REC_PID_FILE = os.path.join(_REC_DIR, "avery-rec.pid" if _REC_DIR != "/tmp" else "avery-rec-%d.pid" % os.getuid())
+REC_LOCK = REC_PID_FILE + ".lock"
 
 
 def rec_pids():
@@ -170,10 +183,10 @@ def rec_pids():
             cmd = f.read().decode("utf-8", "replace")
     except Exception:
         return []
-    return [pid] if "x11grab" in cmd else []
+    return [pid] if "x11grab" in cmd and "Avery录屏-" in cmd else []
 
 
-def toggle_record():
+def _toggle_record_unlocked():
     pids = rec_pids()
     if pids:
         import signal
@@ -182,7 +195,10 @@ def toggle_record():
                 os.kill(p, signal.SIGINT)
             except Exception:
                 pass
-        notify("录屏已结束", "文件在 视频 目录")
+        try:
+            os.unlink(REC_PID_FILE)
+        except Exception:
+            pass
         return False
     outdir = os.path.join(HOME, "视频")
     os.makedirs(outdir, exist_ok=True)
@@ -200,18 +216,29 @@ def toggle_record():
             size = "%sx%s" % (mm.group(1), mm.group(2))
     except Exception:
         pass
-    proc = subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
-                             "-video_size", size, "-i", target,
-                             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
-                             "-pix_fmt", "yuv420p", out],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            start_new_session=True)
-    try:
-        open(REC_PID_FILE, "w").write(str(proc.pid))
-    except Exception:
-        pass
-    notify("录屏中", "再点一次结束")
+    logpath = out + ".log"
+    with open(logpath, "wb") as logf:
+        proc = subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
+                                 "-video_size", size, "-i", target,
+                                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                                 "-pix_fmt", "yuv420p", out],
+                                stdout=subprocess.DEVNULL, stderr=logf,
+                                start_new_session=True)
+    time.sleep(1.2)
+    if proc.poll() is not None:
+        # 与控制中心一致：进程已退出就绝不能显示“录屏中”。
+        return None
+    with open(REC_PID_FILE, "w") as f:
+        f.write(str(proc.pid))
     return True
+
+
+def toggle_record():
+    import fcntl
+    os.makedirs(_REC_DIR, exist_ok=True)
+    with open(REC_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _toggle_record_unlocked()
 
 
 CSS = b"""
@@ -421,7 +448,7 @@ class QuickMenu(Gtk.Window):
         for c in self.msg_box.get_children():
             c.destroy()
         items = notifications()
-        self.msg_count.set_text(("未读 %d 条" % len(items)) if items else "没有未读消息")
+        self.msg_count.set_text(("最近 %d 条" % len(items)) if items else "暂无消息记录")
         for t, body, ts in items[-8:]:
             l = Gtk.Label(label=("• " + t)[:60])
             l.get_style_context().add_class("msg")
@@ -444,27 +471,53 @@ class QuickMenu(Gtk.Window):
 
     # ---- 动作 ----
     def _shot(self):
+        """截图必须确认文件真的落盘再说"已截图"；工具缺失/失败要如实说。"""
         outdir = os.path.join(HOME, "图片")
-        os.makedirs(outdir, exist_ok=True)
-        name = "截图-%s.png" % time.strftime("%Y%m%d-%H%M%S")
-        dst = os.path.join(outdir, name)
-        if has("xfce4-screenshooter"):
-            subprocess.Popen(["xfce4-screenshooter", "-f", "-s", outdir],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
-        elif has("scrot"):
-            subprocess.Popen(["scrot", "-o", dst], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        elif has("import"):
-            subprocess.Popen(["import", "-window", "root", dst], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        else:
-            self._notify("截图失败", "系统里没有可用的截图工具")
+        try:
+            os.makedirs(outdir, exist_ok=True)
+        except Exception as e:
+            self._notify("截图失败", "无法创建图片目录：%s" % e)
             return
-        self._notify("已截图", "保存到 ~/图片")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        dst = os.path.join(outdir, "截图-%s.png" % stamp)
+        if has("import"):
+            argv = ["import", "-window", "root", dst]
+        elif has("scrot"):
+            argv = ["scrot", dst]
+        elif has("maim"):
+            argv = ["maim", dst]
+        elif has("xfce4-screenshooter"):
+            argv = ["xfce4-screenshooter", "-f", "-s", outdir]
+        else:
+            self._notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
+            return
+        try:
+            p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+        except Exception as e:
+            self._notify("截图失败", str(e)[:120])
+            return
+
+        def check():
+            if p.poll() is not None and p.returncode not in (0, None):
+                self._notify("截图失败", "截图工具返回 %s" % p.returncode)
+                return False
+            # xfce4-screenshooter 自己起文件名；两种都认
+            hit = os.path.exists(dst) or any(
+                f.startswith("截图-") and f.endswith(".png") and stamp[:13] in f
+                for f in os.listdir(outdir))
+            if hit:
+                self._notify("已截图", "保存到 ~/图片")
+                return False
+            return True
+        GLib.timeout_add_seconds(1, check)
 
     def _rec(self):
         on = toggle_record()
+        if on is None:
+            self.rec_btn.set_label("录屏")
+            self._notify("录屏没起来", "请查看同目录的 .log；常见原因是 ffmpeg/x11grab 不可用")
+            return
         if getattr(self, "rec_btn", None) is not None:
             self.rec_btn.set_label("停止录屏" if on else "录屏")
         self._notify("录屏已开始" if on else "录屏已结束",

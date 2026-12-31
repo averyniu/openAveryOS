@@ -25,8 +25,8 @@ x xsettings /Gtk/MonospaceFontName string "Noto Sans Mono CJK SC 10"
 x xsettings /Xft/Antialias int 1
 x xsettings /Xft/Hinting int 1
 
-# ---- 性能：默认关闭合成与动画（虚拟机里明显更顺）
-x xfwm4 /general/use_compositing bool false
+# ---- 性能：只设置与硬件无关的交互项。
+# 合成开关交给 avery-adapt 按虚拟机/真机画像决定，不能在这里重新写死。
 x xfwm4 /general/box_move bool false
 x xfwm4 /general/box_resize bool false
 x xfwm4 /general/snap_to_border bool false
@@ -35,8 +35,9 @@ x xfwm4 /general/cycle_preview bool false
 x xfwm4 /general/scroll_workspaces bool false
 x xfwm4 /general/theme string Greybird
 x xfwm4 /general/button_layout string "|HMC"
-# 给底部胶囊留出空间，最大化窗口不会被盖住
-x xfwm4 /general/margin_bottom int 92
+# 胶囊是浮动覆盖层，不占用工作区。这里一旦设置 margin_bottom，
+# 所有普通窗口最大化都会留下底边空条；全屏与演示由胶囊自行隐藏处理。
+x xfwm4 /general/margin_bottom int 0
 x xfwm4 /general/margin_left int 0
 x xfwm4 /general/margin_right int 0
 x xfwm4 /general/margin_top int 0
@@ -64,35 +65,8 @@ if [ -f "$WP" ]; then
   done
 fi
 
-# ---- 快捷键（Super 启动器 / AI / 任务管理器 / 终端 / 搜索 / 设置）
-SHORTCUTS="
-/commands/custom/<Super>|avery-launcher --toggle
-/commands/custom/<Super>d|avery-launcher --toggle
-/commands/custom/<Super>space|avery-launcher --toggle
-/commands/custom/<Primary><Alt>a|avery-ai --quick
-/commands/custom/<Primary><Shift>Escape|avery-taskmgr
-/commands/custom/<Primary><Alt>t|xfce4-terminal
-/commands/custom/<Primary><Alt>s|avery-search
-/commands/custom/<Primary><Alt>q|avery-quickmenu --toggle
-/commands/custom/<Primary><Alt>c|avery-control-center --toggle
-/commands/custom/<Primary><Alt>p|avery-settings
-/commands/custom/<Primary><Alt>Delete|xfce4-session-logout
-/commands/custom/<Primary><Alt>o|avery-organize
-/commands/custom/<Primary><Alt>Left|avery-ws prev
-/commands/custom/<Primary><Alt>Right|avery-ws next
-/commands/custom/<Primary><Alt>1|avery-ws 1
-/commands/custom/<Primary><Alt>2|avery-ws 2
-/commands/custom/<Primary><Alt>3|avery-ws 3
-/commands/custom/<Primary><Alt>4|avery-ws 4
-"
-echo "$SHORTCUTS" | while IFS='|' read -r k v; do
-  [ -z "$k" ] && continue
-  # 同上：已有绑定用 -s 才改得动，-n 只在键不存在时可用
-  timeout 3 xfconf-query -c xfce4-keyboard-shortcuts -p "$k" -s "$v" >/dev/null 2>&1 || \
-  timeout 3 xfconf-query -c xfce4-keyboard-shortcuts -p "$k" -n -t string -s "$v" >/dev/null 2>&1
-done
-xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/<Super>" -r -R >/dev/null 2>&1 || true
-xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/<Super>d" -r -R >/dev/null 2>&1 || true
+# ---- 快捷键：统一由 avery-shortcuts 注册。
+# 旧版这里也写一套不同的绑定，与 avery-shortcuts / OOBE 并发互相覆盖。
 
 # ---- 菜单里给开源软件补中文功能标注
 /usr/local/bin/avery-menu-labels >/dev/null 2>&1 || true

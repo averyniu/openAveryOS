@@ -22,6 +22,8 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
 WALL = "/usr/share/backgrounds/avery-wallpaper.png"
+CUSTOM_WALL = os.path.expanduser("~/.config/avery/custom-wallpaper")
+PROFILE_WALL = os.path.expanduser("~/.config/avery/profile-wallpaper")
 ICON = 52
 COL_W = 104
 TOP = 24
@@ -53,6 +55,19 @@ def find_icon(name):
     return None
 
 
+def current_wallpaper():
+    """用户自定义 > 硬件档位默认 > 系统内置默认。"""
+    if os.path.isfile(CUSTOM_WALL):
+        return CUSTOM_WALL
+    try:
+        p = open(PROFILE_WALL, encoding="utf-8").read().strip()
+        if p and os.path.isfile(p):
+            return p
+    except Exception:
+        pass
+    return WALL
+
+
 def open_app(cmd):
     try:
         # str.split() 不认引号，路径带空格/带参数的应用会被拆坏（v106 修）
@@ -75,6 +90,23 @@ class Desktop(Gtk.Window):
         self.connect("draw", self.on_draw)
         self.connect("destroy", Gtk.main_quit)
         self.icons = self.build_icons()
+        self._wall_key = None
+        self._wall_scaled = None
+        self._wall_sig = None
+
+    def wallpaper_changed(self):
+        path = current_wallpaper()
+        try:
+            st = os.stat(path)
+            sig = (path, st.st_mtime_ns, st.st_size)
+        except Exception:
+            sig = (path, 0, 0)
+        if sig != self._wall_sig:
+            self._wall_sig = sig
+            self._wall_key = None
+            self._wall_scaled = None
+            self.queue_draw()
+        return True
 
     def build_icons(self):
         box = Gtk.Fixed()
@@ -105,15 +137,22 @@ class Desktop(Gtk.Window):
     def on_draw(self, widget, cr):
         w = widget.get_allocated_width()
         h = widget.get_allocated_height()
-        if os.path.exists(WALL):
+        path = current_wallpaper()
+        if os.path.exists(path):
             try:
-                pb = GdkPixbuf.Pixbuf.new_from_file(WALL)
-                sw = w / float(pb.get_width())
-                sh = h / float(pb.get_height())
-                s = max(sw, sh)
-                pb = pb.scale_simple(int(pb.get_width() * s) + 1,
-                                     int(pb.get_height() * s) + 1,
-                                     GdkPixbuf.InterpType.BILINEAR)
+                key = (path, w, h)
+                # 旧版每次 expose 都重新读 PNG 并缩放；移动窗口会反复触发整屏重绘。
+                if self._wall_key != key or self._wall_scaled is None:
+                    pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                    sw = w / float(pb.get_width())
+                    sh = h / float(pb.get_height())
+                    s = max(sw, sh)
+                    pb = pb.scale_simple(max(1, int(pb.get_width() * s) + 1),
+                                         max(1, int(pb.get_height() * s) + 1),
+                                         GdkPixbuf.InterpType.BILINEAR)
+                    self._wall_key = key
+                    self._wall_scaled = pb
+                pb = self._wall_scaled
                 Gdk.cairo_set_source_pixbuf(cr, pb, (w - pb.get_width()) / 2.0,
                                             (h - pb.get_height()) / 2.0)
                 cr.paint()
@@ -135,6 +174,7 @@ def main():
     # 兜底：如果窗口管理器不给全屏，手动铺满
     GLib.timeout_add(800, lambda: (win.resize(screen.get_width(),
                                                screen.get_height()), False)[1])
+    GLib.timeout_add_seconds(2, win.wallpaper_changed)
     Gtk.main()
 
 

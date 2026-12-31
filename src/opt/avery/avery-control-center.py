@@ -98,13 +98,16 @@ def st_dnd():
 
 
 def tg_dnd(cur):
+    orig = bool(xfget("xfce4-notifyd", "/do-not-disturb", False))
     xfset("xfce4-notifyd", "/do-not-disturb", not cur)
-    sh("xfce4-notifyd-config --apply >/dev/null 2>&1 || true")
     try:
         sh(["pkill", "-HUP", "-x", "xfce4-notifyd"])
     except Exception:
         pass
-    return not cur
+    now = st_dnd()
+    if now == orig:                     # 没变化：多半是 xfconfd 不可用
+        return orig
+    return now
 
 
 GAMMA_ON = ("0.88", "0.80", "0.62")
@@ -124,10 +127,12 @@ def st_eye():
 def tg_eye(cur):
     out = sh(["xrandr", "--query"])[1]
     names = [l.split()[0] for l in out.splitlines() if " connected" in l]
+    if not names:                       # 没有可用输出（无头/远程桌面）：不要假装打开了
+        return cur
     val = GAMMA_OFF if cur else GAMMA_ON
     for n in names:
         sh(["xrandr", "--output", n, "--gamma", ":".join(val)])
-    return not cur
+    return st_eye()
 
 
 def st_dark():
@@ -136,22 +141,25 @@ def st_dark():
 
 
 def tg_dark(cur):
-    xfset("xsettings", "/Net/ThemeName", "Adwaita" if cur else "Adwaita-dark")
-    sh("xfsettingsd --replace >/dev/null 2>&1 || true")
-    return not cur
+    xfset("xsettings", "/Net/ThemeName", "Greybird" if cur else "Adwaita-dark")
+    # xfconf 会实时通知；前台 xfsettingsd --replace 会常驻并卡住控制中心。
+    return st_dark()
 
 
 def st_saver():
-    return not bool(xfget("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", True))
+    return bool(xfget("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", True))
 
 
 def tg_saver(cur):
-    # 省电：收紧 DPMS 熄灭时间 + 降低屏幕亮度（有背光设备时）
+    # 省电：收紧 DPMS 熄灭时间；关闭时恢复成常见的 10/15 分钟，不留半截状态
     xfset("xfce4-power-manager", "/xfce4-power-manager/dpms-enabled", not cur)
     if not cur:
         xfset("xfce4-power-manager", "/xfce4-power-manager/dpms-on-ac-sleep", 5)
         xfset("xfce4-power-manager", "/xfce4-power-manager/dpms-on-ac-off", 10)
-    return not cur
+    else:
+        xfset("xfce4-power-manager", "/xfce4-power-manager/dpms-on-ac-sleep", 10)
+        xfset("xfce4-power-manager", "/xfce4-power-manager/dpms-on-ac-off", 15)
+    return st_saver()
 
 
 def st_air():
@@ -160,8 +168,10 @@ def st_air():
 
 
 def tg_air(cur):
-    sh(["rfkill", "unblock", "all"] if cur else ["rfkill", "block", "all"])
-    return not cur
+    rc, out = sh(["rfkill", "unblock", "all"] if cur else ["rfkill", "block", "all"])
+    if rc != 0 and "Permission denied" in out:      # 普通用户没有权限时要如实说
+        return cur
+    return st_air()
 
 
 def st_loc():
@@ -174,7 +184,7 @@ def tg_loc(cur):
         sh(["sudo", "-n", "systemctl", "stop", "geoclue"])
     else:
         sh(["sudo", "-n", "systemctl", "start", "geoclue"])
-    return not cur
+    return st_loc()
 
 
 # ---------------- 计时器 / 录屏 交互 ----------------
@@ -206,7 +216,9 @@ def _timer_worker(mins):
     notify("时间到", "%d 分钟计时结束" % mins)
 
 
-REC_PID = os.path.join("/tmp", "avery-rec.pid")
+_REC_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+REC_PID = os.path.join(_REC_DIR, "avery-rec.pid" if _REC_DIR != "/tmp" else "avery-rec-%d.pid" % os.getuid())
+REC_LOCK = REC_PID + ".lock"
 
 
 def _display_target():
@@ -241,10 +253,10 @@ def _rec_pid():
             cmd = f.read().decode("utf-8", "replace")
     except Exception:
         return 0
-    return pid if "x11grab" in cmd else 0
+    return pid if "x11grab" in cmd and "Avery录屏-" in cmd else 0
 
 
-def screenrec():
+def _screenrec_unlocked():
     """开始/结束录屏。结束用 SIGINT 让 ffmpeg 正常写完 moov，避免文件损坏。"""
     pid = _rec_pid()
     if pid:
@@ -274,6 +286,7 @@ def screenrec():
                           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
                           "-pix_fmt", "yuv420p", out],
                          stdout=subprocess.DEVNULL, stderr=logf)
+    logf.close()                 # 父进程不保留录像日志 FD
     time.sleep(1.5)
     if p.poll() is not None:
         # 起不来要说清楚原因，不能让按钮点了没动静
@@ -287,6 +300,15 @@ def screenrec():
         return
     open(REC_PID, "w").write(str(p.pid))
     notify("录屏中", "再点一次「录屏」结束（文件在 视频 目录）")
+
+
+def screenrec():
+    """控制中心与快捷菜单共用同一把锁，避免同时点到而启动两份 ffmpeg。"""
+    import fcntl
+    os.makedirs(_REC_DIR, exist_ok=True)
+    with open(REC_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _screenrec_unlocked()
 
 
 def wifi_state():
@@ -370,23 +392,44 @@ def hotspot():
 
 
 def shot(region=False):
-    """全屏 / 区域截图，带兜底工具与结果提示。"""
+    """全屏 / 区域截图：以"文件是否真的出现"为成功标准。"""
     outdir = os.path.join(HOME, "图片")
-    os.makedirs(outdir, exist_ok=True)
-    base = os.path.join(outdir, "截图-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
-    if sh(["which", "xfce4-screenshooter"])[1].strip():
-        launch(["xfce4-screenshooter", "-r" if region else "-f", "-s", outdir])
-        notify("截图完成" if not region else "区域截图完成", "保存到 ~/图片")
+    try:
+        os.makedirs(outdir, exist_ok=True)
+    except Exception as e:
+        notify("截图失败", "无法创建图片目录：%s" % e)
         return
-    if sh(["which", "scrot"])[1].strip():
-        sh(["scrot", "-o", base])
-        notify("截图完成", base)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    base = os.path.join(outdir, "截图-%s.png" % stamp)
+    if which("import") and not region:
+        argv = ["import", "-window", "root", base]
+    elif which("scrot") and not region:
+        argv = ["scrot", base]
+    elif which("maim"):
+        argv = ["maim", base]
+    elif which("xfce4-screenshooter"):
+        argv = ["xfce4-screenshooter", "-r" if region else "-f", "-s", outdir]
+    else:
+        notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
         return
-    if sh(["which", "import"])[1].strip():
-        sh(["import", "-window", "root", base])
-        notify("截图完成", base)
+    if not launch(argv):
+        notify("截图失败", "截图工具启动失败：%s" % argv[0])
         return
-    notify("截图失败", "系统里没有可用的截图工具")
+
+    def _check(tries=0):
+        hit = os.path.exists(base) or any(
+            f.startswith("截图-") and f.endswith(".png")
+            and f[len("截图-"):len("截图-") + 13] == stamp[:13]
+            for f in (os.listdir(outdir) if os.path.isdir(outdir) else []))
+        if hit:
+            notify("区域截图完成" if region else "截图完成", "保存到 ~/图片")
+            return False
+        if tries >= 8:                  # 8 秒还没有：区域截图被取消，或工具失败
+            notify("没有生成截图", "如果是区域截图，可能是取消了选择；否则请检查截图工具")
+            return False
+        GLib.timeout_add_seconds(1, _check, tries + 1)
+        return False
+    GLib.timeout_add_seconds(1, _check, 0)
 
 
 FEATURES = [
@@ -394,7 +437,9 @@ FEATURES = [
     Feature("location", "位置信息", "location", "toggle", state=st_loc, run=tg_loc),
     Feature("airplane", "飞行模式", "airplane", "toggle", state=st_air, run=tg_air),
     Feature("cast", "无线投屏", "cast", "action",
-            run=lambda: notify("无线投屏", "需要 Miracast 接收端；本版先用于检测与入口")),
+            run=lambda: notify("无线投屏：本版未实现",
+                               "只做了入口检测。要做需要 Miracast/Chromecast 接收端与网络发现，"
+                               "已在待办里，暂不承诺可用。")),
     Feature("saver", "省电模式", "battery", "toggle", state=st_saver, run=tg_saver),
     Feature("eye", "护眼模式", "eye", "toggle", state=st_eye, run=tg_eye),
     Feature("dark", "深色模式", "dark", "toggle", state=st_dark, run=tg_dark),
@@ -407,7 +452,8 @@ FEATURES = [
             run=lambda: launch(["mousepad"]) or notify("速记", "未找到 Mousepad")),
     Feature("screenrec", "录屏", "screenrec", "action", run=screenrec),
     Feature("keyshare", "键鼠共享", "keyshare", "action",
-            run=lambda: notify("键鼠共享", "用于局域网内共享键鼠，需要先在设置里配对设备")),
+            run=lambda: notify("键鼠共享：本版未实现",
+                               "设置里还没有配对界面，此入口不做任何连接操作。")),
     Feature("screenshot", "截屏", "screenshot", "action", run=lambda: shot(False)),
     Feature("area", "区域截屏", "area", "action", run=lambda: shot(True)),
     Feature("hotspot", "个人热点", "hotspot", "action", run=hotspot),
@@ -472,7 +518,12 @@ class Tile(Gtk.EventBox):
         f = self.feat
         if f.kind == "toggle":
             try:
-                f.run(bool(f.state()))
+                cur = bool(f.state())
+                got = f.run(cur)
+                # 目标状态和回读状态对不上：说明系统没接受（权限/xfconf/后端服务问题）
+                if isinstance(got, bool) and got == cur:
+                    notify("%s 未生效" % f.title,
+                           "系统没有接受这次更改，可能缺少权限或对应服务未运行。")
             except Exception as e:
                 notify("操作失败", str(e))
         else:

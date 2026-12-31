@@ -1,11 +1,12 @@
 #!/bin/sh
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 开机把输入法切到中文：最多 6 次，每次间隔 5 秒；已经是中文（"2"）就退出。
+# 必须同时确认“已激活”且当前输入法确实是 pinyin；仅看状态 2 会把 keyboard-us 当成功。
 i=0
 while [ $i -lt 6 ]; do
   out=$(fcitx5-remote 2>/dev/null)
-  [ "$out" = "2" ] && exit 0
+  im=$(fcitx5-remote -n 2>/dev/null)
+  [ "$out" = "2" ] && [ "$im" = "pinyin" ] && exit 0
   python3 /opt/avery/avery-ime-boot.py >/dev/null 2>&1 || true
   i=$((i+1))
   sleep 5

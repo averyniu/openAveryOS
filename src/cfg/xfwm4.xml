@@ -17,7 +17,8 @@
     <property name="snap_to_border" type="bool" value="true"/>
     <property name="snap_to_windows" type="bool" value="true"/>
     <property name="workspace_count" type="int" value="4"/>
-    <property name="margin_bottom" type="int" value="80"/>
+    <!-- 浮动胶囊不占工作区；非 0 会让所有最大化窗口留下底边空条 -->
+    <property name="margin_bottom" type="int" value="0"/>
     <property name="double_click_action" type="string" value="maximize"/>
     <property name="cycle_preview" type="bool" value="false"/>
     <property name="wrap_windows" type="bool" value="true"/>

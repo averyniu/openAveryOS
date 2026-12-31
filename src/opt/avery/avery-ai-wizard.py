@@ -36,7 +36,11 @@ def save(preset, base, key, model):
         pass
     d.update({"enabled": True, "base": base.rstrip("/"), "key": key, "model": model,
               "preset": preset})
-    json.dump(d, open(CFG, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    tmp = CFG + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, CFG)
 
 
 def test():

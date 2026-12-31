@@ -74,11 +74,24 @@ def remind_check(d):
 
 
 def daemon():
+    # 防止自启与手动启动各计一份，把使用时长翻倍。
+    import fcntl
+    os.makedirs(os.path.dirname(DATA), exist_ok=True)
+    lock = open(DATA + ".lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
     last = sample()
     idle = 0
     while True:
         time.sleep(TICK)
         cur = sample()
+        # 锁屏时间不是设备使用时长；旧版会因活动窗口变成锁屏而多计 10 分钟。
+        if os.path.exists("/tmp/avery.lock"):
+            last = cur
+            idle = IDLE_LIMIT
+            continue
         d = load()
         today = stamp()
         d.setdefault(today, 0)
@@ -94,8 +107,7 @@ def daemon():
         for k in sorted(d)[:-60]:
             d.pop(k, None)
         save(d)
-        if int(time.time()) % 600 < TICK:
-            remind_check(d)
+        remind_check(d)   # 函数内部保证每天至多一次，不必靠对分钟取模碰运气
 
 
 def report(mode):

@@ -135,9 +135,10 @@ def bios():
 def cpu():
     model = ""
     for ln in rd("/proc/cpuinfo").splitlines():
-        if ln.startswith("model name"):
+        if ln.startswith(("model name", "Hardware", "Model")):
             model = ln.split(":", 1)[1].strip()
-            break
+            if model:
+                break
     cores = len([l for l in rd("/proc/cpuinfo").splitlines() if l.startswith("processor")])
     return {"model": model or platform.processor(), "threads": cores}
 
@@ -190,7 +191,7 @@ def main():
         "usb": usb(),
         "display": display(),
         "kernel": platform.release(),
-        "os": "Avery OS 24.04 LTS",
+        "os": "openAveryOS 7 Aurora",
         "arch": platform.machine(),
         "session": os.environ.get("XDG_SESSION_TYPE", "x11"),
         "desktop": run("xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null"),

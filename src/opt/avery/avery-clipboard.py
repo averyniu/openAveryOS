@@ -22,7 +22,7 @@ def load():
 
 def save(items):
     os.makedirs(os.path.dirname(DATA), exist_ok=True)
-    tmp = DATA + ".tmp"
+    tmp = DATA + ".%d.tmp" % os.getpid()
     with open(tmp, "w") as f:
         json.dump(items[:40], f, ensure_ascii=False, indent=1)
     os.replace(tmp, DATA)
@@ -98,23 +98,28 @@ class ClipWin(Gtk.Window):
         text = self.clip.wait_for_text()
         if not text or len(text.strip()) < 2:
             return
-        # clipd 守护在另一个进程里也在往同一个文件写；面板若拿自己的内存直接覆盖，
-        # 会把守护刚记下的条目丢掉。先合并磁盘最新内容（v106 修）
-        disk = load()
-        for it in self.items:
-            if it not in disk:
-                disk.append(it)
-        self.items = disk
-        if self.items and self.items[0].get("t") == text:
-            return
-        self.items.insert(0, {"t": text, "ts": int(time.time())})
-        self.items = self.items[:40]
-        save(self.items)
+        # 与 clipd 共用锁；在锁内重新读磁盘，清空后不会被旧内存复活。
+        import fcntl
+        os.makedirs(os.path.dirname(DATA), exist_ok=True)
+        with open(DATA + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            disk = load()
+            if disk and disk[0].get("t") == text:
+                self.items = disk
+            else:
+                disk = [it for it in disk if it.get("t") != text]
+                disk.insert(0, {"t": text, "ts": int(time.time())})
+                self.items = disk[:40]
+                save(self.items)
         GLib.idle_add(self.refresh)
 
     def clear(self, *_a):
-        self.items = []
-        save(self.items)
+        import fcntl
+        os.makedirs(os.path.dirname(DATA), exist_ok=True)
+        with open(DATA + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.items = []
+            save(self.items)
         self.refresh()
 
 

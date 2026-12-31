@@ -14,7 +14,7 @@
   avery-launcher --toggle   # 切换显示/隐藏
   avery-launcher --quit
 """
-import os, sys, math, time, json
+import os, sys, math, time, json, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import gi
@@ -33,6 +33,7 @@ except Exception:
     HAVE_CAIRO = False
 
 CMD_FILE = "/tmp/avery-launcher.cmd"
+DOCK_H = 78          # 胶囊高度（与 avery-dock 的 60~78 一致）
 QFILE = "/tmp/avery-launcher.q"
 PID_FILE = "/tmp/avery-launcher.pid"
 WD = 760
@@ -305,14 +306,38 @@ class Launcher(Gtk.Window):
 
     # ---------------- 显示控制
     def place(self):
-        scr = self.get_screen()
-        sw, sh = scr.get_width(), scr.get_height()
-        x = max(0, (sw - WD) // 2)
-        y = max(0, sh - 78 - HT - 8)
+        # 多屏：贴在"当前指针所在显示器"的胶囊正上方，而不是按所有屏的总宽居中
+        mx, my, sw, sh = 0, 0, 0, 0
+        try:
+            disp = Gdk.Display.get_default()
+            px, py = 1, 1
+            try:
+                ptr = disp.get_default_seat().get_pointer()
+                px, py = ptr[1], ptr[2]
+            except Exception:
+                pass
+            mon = None
+            try:
+                mon = disp.get_monitor_at_point(px, py)
+            except Exception:
+                mon = None
+            if mon is None:
+                mon = disp.get_primary_monitor()
+            g = mon.get_geometry()
+            mx, my, sw, sh = g.x, g.y, g.width, g.height
+        except Exception:
+            pass
+        if sw <= 1 or sh <= 1:
+            scr = self.get_screen()
+            sw, sh = scr.get_width(), scr.get_height()
+        x = mx + max(0, (sw - WD) // 2)
+        y = my + max(0, sh - DOCK_H - HT - 8)
         self.move(x, y)
         self.resize(WD, HT)
 
     def show_me(self):
+        # 新装/卸载应用后不用重启启动器；averylib 自带 60 秒缓存。
+        self.apps = L.installed_apps()
         self.place()
         q = ""
         if os.path.exists(QFILE):
@@ -379,9 +404,20 @@ def already_running():
         with open(PID_FILE) as f:
             pid = int(f.read().strip())
         os.kill(pid, 0)
-        return pid
+        # PID 会被系统复用；必须核对确实是本启动器，避免把信号发给无关进程。
+        cmd = open("/proc/%d/cmdline" % pid, "rb").read()
+        return pid if b"avery-launcher.py" in cmd else 0
     except Exception:
         return 0
+
+
+def ensure_daemon():
+    pid = already_running()
+    if not pid:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    return pid
 
 
 def main():
@@ -395,18 +431,14 @@ def main():
                 f.write(q)
         except Exception:
             pass
-        pid = already_running()
-        if pid:
-            os.kill(pid, 10)
-        else:
-            open(CMD_FILE, "w").close()
+        # 用文件消息而不是 SIGUSR1：新进程尚未装信号处理器时不会被误杀。
+        open(CMD_FILE, "w").close()
+        ensure_daemon()
         return
     if "--toggle" in args:
-        pid = already_running()
-        if pid:
-            os.kill(pid, 10)      # SIGUSR1
-        else:
-            open(CMD_FILE, "w").close()
+        open(CMD_FILE, "w").close()
+        # 旧版在进程不在时只写 cmd 文件就退出，永远没有消费者，Super 冷启动无效。
+        ensure_daemon()
         return
     if "--quit" in args:
         pid = already_running()
@@ -414,7 +446,7 @@ def main():
             os.kill(pid, 15)
         return
     if already_running():
-        os.kill(already_running(), 10)
+        open(CMD_FILE, "w").close()
         return
 
     with open(PID_FILE, "w") as f:

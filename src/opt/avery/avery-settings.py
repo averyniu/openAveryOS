@@ -14,10 +14,11 @@
 
 原则：
   · 先检测硬件再决定显示什么（机型、电池、触控板），不给用户看假开关。
-  · 所有系统级改动走 /usr/local/bin/avery-root 白名单，不在界面里拼 sudo。
+  · 系统级改动统一走 /usr/local/bin/avery-root（稳定参数、带校验），界面里不拼 sudo 字符串。
+    注意：本机账号 avery 是免密 sudo（live 桌面需要），avery-root 不是安全边界，只是收敛面。
   · 界面不引用任何第三方厂商图标，全部用自绘的 avery-cat-* 图标。
 """
-import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import glob, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -62,6 +63,20 @@ def root(*args, stdin=None, timeout=60):
         return (r.stdout or "") + (r.stderr or "")
     except Exception as e:
         return "ERR %s" % e
+
+
+def xfset(channel, prop, value, typ="string"):
+    """已存在属性先 -s，不存在才 -n -t；返回真实结果。"""
+    try:
+        r = subprocess.run(["xfconf-query", "-c", channel, "-p", prop, "-s", str(value)],
+                           capture_output=True, timeout=5)
+        if r.returncode == 0:
+            return True
+        r = subprocess.run(["xfconf-query", "-c", channel, "-p", prop,
+                            "-n", "-t", typ, "-s", str(value)], capture_output=True, timeout=5)
+        return r.returncode == 0
+    except Exception:
+        return False
 
 
 def load_hw():
@@ -259,6 +274,16 @@ class Win(Gtk.Window):
         if w:
             w.pack_start(n, False, False, 0); n.show_all()
             GLib.timeout_add_seconds(3, lambda: (n.destroy(), False)[1])
+
+    def show_text(self, title, text):
+        d = Gtk.Dialog(title=title, transient_for=self.win, modal=True)
+        d.add_buttons("关闭", Gtk.ResponseType.CLOSE)
+        d.set_default_size(720, 480)
+        sw = Gtk.ScrolledWindow(); sw.set_vexpand(True); sw.set_hexpand(True)
+        tv = Gtk.TextView(); tv.set_editable(False); tv.set_monospace(True)
+        tv.get_buffer().set_text(text or "暂无记录")
+        sw.add(tv); d.get_content_area().pack_start(sw, True, True, 0)
+        d.show_all(); d.run(); d.destroy()
 
     def on_key(self, w, e):
         if e.keyval == Gdk.KEY_Escape:
@@ -500,24 +525,57 @@ class Win(Gtk.Window):
             GLib.idle_add(self.toast, "安装结束：" + out.strip().splitlines()[-1][:80])
         threading.Thread(target=work, daemon=True).start()
 
+    def share_pid(self):
+        p = os.path.join(L.CONF, "share.pid")
+        try:
+            pid = int(open(p, encoding="utf-8").read().strip())
+            cmd = open("/proc/%d/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode(errors="ignore")
+            return pid if "http.server" in cmd and " 8899 " in (" " + cmd + " ") else 0
+        except Exception:
+            return 0
+
     def start_share(self):
+        if self.share_pid():
+            self.upd_share(); self.toast("文件共享已在运行"); return
         d = os.path.expanduser("~/共享")
         os.makedirs(d, exist_ok=True)
+        os.makedirs(L.CONF, exist_ok=True)
         ip = sh("ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1")
-        sh("pkill -f 'http.server 8899' >/dev/null 2>&1")
-        subprocess.Popen(["python3", "-m", "http.server", "8899", "--directory", d],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.lbl_share.set_text("已开启：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
-        self.toast("文件共享已开启")
+        try:
+            p = subprocess.Popen(["python3", "-m", "http.server", "8899", "--bind", "0.0.0.0",
+                                  "--directory", d], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+            time.sleep(.5)
+            if p.poll() is not None:
+                self.toast("共享启动失败：端口 8899 可能被占用"); return
+            with open(os.path.join(L.CONF, "share.pid"), "w", encoding="utf-8") as f:
+                f.write(str(p.pid))
+            os.chmod(os.path.join(L.CONF, "share.pid"), 0o600)
+            self.lbl_share.set_text("已开启：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
+            self.toast("文件共享已开启；局域网内知道地址的人可读取共享目录")
+        except Exception as e:
+            self.toast("共享启动失败：%s" % e)
 
     def stop_share(self):
-        sh("pkill -f 'http.server 8899'")
+        pid = self.share_pid()
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        try:
+            os.remove(os.path.join(L.CONF, "share.pid"))
+        except FileNotFoundError:
+            pass
         self.lbl_share.set_text("未开启")
 
     def upd_share(self):
-        if hasattr(self, "lbl_share") and sh("pgrep -f 'http.server 8899'"):
-            ip = sh("ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1")
-            self.lbl_share.set_text("运行中：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
+        if hasattr(self, "lbl_share"):
+            if self.share_pid():
+                ip = sh("ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1")
+                self.lbl_share.set_text("运行中：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
+            else:
+                self.lbl_share.set_text("未开启")
         return False
 
     # ================= 个性化 =================
@@ -533,8 +591,12 @@ class Win(Gtk.Window):
             wps = []
         for w in wps:
             self.wp_combo.append_text(w)
-        cur = sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image | head -1")
-        curf = os.path.basename(sh("xfconf-query -c xfce4-desktop -p '%s' 2>/dev/null" % cur)) if cur else ""
+        curf = ""
+        try:
+            cj = json.load(open(os.path.join(L.CONF, "wallpaper.json"), encoding="utf-8"))
+            curf = os.path.basename(cj.get("path", ""))
+        except Exception:
+            curf = os.path.basename(str(self.hw.get("wallpaper") or "avery-wallpaper.png"))
         if curf in wps:
             self.wp_combo.set_active(wps.index(curf))
         c.pack_start(self.wp_combo, False, False, 0)
@@ -583,20 +645,23 @@ class Win(Gtk.Window):
         if not name:
             return
         p = "/usr/share/backgrounds/" + name
-        for k in sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep last-image").splitlines():
-            sh("xfconf-query -c xfce4-desktop -p '%s' -s '%s'" % (k, p))
-        sh("xfdesktop --reload")
-        self.toast("壁纸已应用")
+        try:
+            r = subprocess.run(["avery-wallpaper", "--set", p], capture_output=True,
+                               text=True, timeout=20)
+            self.toast(("✓ " if r.returncode == 0 else "✗ ") + (r.stdout or r.stderr).strip()[:160])
+        except Exception as e:
+            self.toast("壁纸应用失败：%s" % e)
 
     def apply_theme(self):
         th = self.th_combo.get_active_text()
         ic = self.icon_combo.get_active_text()
+        ok = True
         if th:
-            sh("xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s '%s'" % th)
-            sh("xfconf-query -c xfwm4 -p /general/theme -n -t string -s '%s'" % th)
+            ok = xfset("xsettings", "/Net/ThemeName", th) and ok
+            ok = xfset("xfwm4", "/general/theme", th) and ok
         if ic:
-            sh("xfconf-query -c xsettings -p /Net/IconThemeName -n -t string -s '%s'" % ic)
-        self.toast("主题已应用")
+            ok = xfset("xsettings", "/Net/IconThemeName", ic) and ok
+        self.toast("主题已应用" if ok else "主题写入失败，请检查 xfconf 服务")
 
     def toggle_trash(self, on):
         sh("xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash "
@@ -703,7 +768,7 @@ class Win(Gtk.Window):
 
         vsync = sh("xfconf-query -c xfwm4 -p /general/vsync 2>/dev/null").strip()
         self.vsync_sw = Gtk.Switch()
-        self.vsync_sw.set_active(vsync.lower() in ("true", "1"))
+        self.vsync_sw.set_active(vsync.lower() not in ("", "no", "none", "false", "0"))
         self.vsync_sw.connect("notify::active", self.toggle_vsync)
         g.pack_start(self.kv("垂直同步（减少撕裂，低端显卡可关）", self.vsync_sw), False, False, 0)
 
@@ -720,19 +785,19 @@ class Win(Gtk.Window):
         return box
 
     def toggle_compositing(self, sw, *_a):
-        on = "true" if sw.get_active() else "false"
-        sh("xfconf-query -c xfwm4 -p /general/use_compositing -n -t bool -s %s" % on)
-        sh("xfconf-query -c xfwm4 -p /general/use_compositing -t bool -s %s" % on)
-        sh("xfwm4 --replace >/dev/null 2>&1 &")
-        self.toast("窗口合成已%s" % ("开启" if sw.get_active() else "关闭"))
+        on = sw.get_active()
+        ok = xfset("xfwm4", "/general/use_compositing", str(on).lower(), "bool")
+        if ok:
+            sh("xfwm4 --replace >/dev/null 2>&1 &")
+        self.toast("窗口合成已%s" % ("开启" if on else "关闭") if ok else "合成设置写入失败")
 
     def toggle_vsync(self, sw, *_a):
-        on = "true" if sw.get_active() else "false"
-        sh("xfconf-query -c xfwm4 -p /general/vsync -n -t bool -s %s" % on)
-        sh("xfconf-query -c xfwm4 -p /general/vsync -t bool -s %s" % on)
-        # vsync 是 xfwm4 启动时读取的，必须重载窗口管理器才能生效
-        sh("xfwm4 --replace >/dev/null 2>&1 &")
-        self.toast("垂直同步已%s" % ("开启" if sw.get_active() else "关闭"))
+        on = sw.get_active()
+        # Xfwm4 的 vsync 是枚举（glx/xrender/no），不是布尔值。
+        ok = xfset("xfwm4", "/general/vsync", "glx" if on else "no", "string")
+        if ok:
+            sh("xfwm4 --replace >/dev/null 2>&1 &")
+        self.toast("垂直同步已%s" % ("开启" if on else "关闭") if ok else "垂直同步写入失败")
 
     def rebuild_rates(self, *_a):
         """分辨率变更后重建刷新率候选项，并默认选当前/最高那档。"""
@@ -765,21 +830,26 @@ class Win(Gtk.Window):
         if rate and mode and self.mode_rates.get(mode) and rate not in self.mode_rates[mode]:
             self.toast("该分辨率不支持 %s Hz，已改用支持的最高刷新率" % rate)
             rate = self.mode_rates[mode][0]
+        ok = True
         if self.out_name and mode:
+            cmd = ["xrandr", "--output", self.out_name, "--mode", mode]
             if rate:
-                sh("xrandr --output %s --mode %s --rate %s" % (self.out_name, mode, rate), 15)
-            else:
-                sh("xrandr --output %s --mode %s" % (self.out_name, mode), 15)
+                cmd += ["--rate", rate]
+            try:
+                ok = subprocess.run(cmd, capture_output=True, timeout=15).returncode == 0
+            except Exception:
+                ok = False
         dpi = {"100%": 96, "125%": 120, "150%": 144, "175%": 168, "200%": 192}.get(
             self.scale_combo.get_active_text(), 96)
-        # -n 只在属性不存在时写入，必须先试再补一次强制写，否则已有值改不动
-        sh("xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d" % dpi)
-        sh("xfconf-query -c xsettings -p /Xft/DPI -t int -s %d" % dpi)
-        sh("xfconf-query -c xsettings -p /Gtk/ScalingFactor -n -t double -s %.2f" % (dpi / 96.0))
-        sh("xfconf-query -c xsettings -p /Gtk/ScalingFactor -t double -s %.2f" % (dpi / 96.0))
+        ok = xfset("xsettings", "/Xft/DPI", dpi, "int") and ok
         if self.out_name:
-            sh("xrandr --output %s --brightness %.2f" % (self.out_name, self.bright.get_value() / 100.0))
-        self.toast("显示设置已应用")
+            try:
+                ok = subprocess.run(["xrandr", "--output", self.out_name, "--brightness",
+                                     "%.2f" % (self.bright.get_value() / 100.0)],
+                                    capture_output=True, timeout=15).returncode == 0 and ok
+            except Exception:
+                ok = False
+        self.toast("显示设置已应用" if ok else "部分显示设置未应用；请检查分辨率/刷新率组合")
 
     def page_sound(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -903,8 +973,8 @@ class Win(Gtk.Window):
         return box
 
     def set_dnd(self, on):
-        sh("xfconf-query -c xfce4-notifyd -p /do-not-disturb -n -t bool -s %s"
-           % ("true" if on else "false"))
+        if not xfset("xfce4-notifyd", "/do-not-disturb", str(on).lower(), "bool"):
+            self.toast("免打扰设置写入失败")
 
     def test_notify(self):
         sh("notify-send -i avery 'Avery 通知' '这是一条测试通知：收到说明通知服务正常。'")
@@ -976,8 +1046,7 @@ class Win(Gtk.Window):
         c2.pack_start(self.lbl_time, False, False, 0)
         self.ntp_sw = self.switch("自动同步网络时间（NTP）",
                                   self.hw.get("ntp") == "yes", self.set_ntp,
-                                  "开启后由 systemd-timesyncd 向时间服务器校时，"
-                                  "时钟每 11 分钟自动校准一次。")
+                                  "开启后由 systemd-timesyncd 向时间服务器校时。")
         c2.pack_start(self.ntp_sw, False, False, 0)
         self.tz_combo = Gtk.ComboBoxText.new_with_entry()
         for z in ["Asia/Shanghai", "Asia/Hong_Kong", "Asia/Taipei", "Asia/Tokyo",
@@ -1091,27 +1160,35 @@ class Win(Gtk.Window):
         self.app_box.show_all()
 
     def uninstall(self, app):
-        binpath = app["exe"].split()[0]
-        pkg = sh("dpkg -S $(command -v %s) 2>/dev/null | cut -d: -f1 | head -1" % binpath) \
-            or sh("dpkg -S %s 2>/dev/null | cut -d: -f1 | head -1" % binpath)
-        if not pkg:
-            self.toast("找不到「%s」对应的软件包，无法卸载" % app["name"])
+        try:
+            q = subprocess.run(["dpkg-query", "-S", app["file"]], capture_output=True, text=True, timeout=8)
+            pkg = q.stdout.strip().rsplit(": ", 1)[0] if q.returncode == 0 else ""
+        except Exception:
+            pkg = ""
+        if not pkg or "/" in pkg:
+            self.toast("找不到「%s」对应的软件包，请用软件中心卸载" % app["name"])
             return
-        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True,
                                 message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.OK_CANCEL,
                                 text="卸载 %s？" % app["name"])
-        dlg.format_secondary_text("将执行 apt remove --purge %s。系统关键包会被拒绝。" % pkg)
+        dlg.format_secondary_text("将卸载 %s。系统会先模拟依赖，可能移除桌面核心组件时拒绝。" % pkg)
         if dlg.run() == Gtk.ResponseType.OK:
-            out = root("apt-remove", pkg, timeout=300)
-            self.toast("卸载结果：" + (out.strip().splitlines()[-1][:80] if out else "完成"))
+            try:
+                r = subprocess.run(ROOT + ["apt-remove", pkg], capture_output=True,
+                                   text=True, timeout=1800)
+                out = (r.stdout + r.stderr).strip()
+                self.toast(("卸载完成：" if r.returncode == 0 else "卸载被拒绝或失败：") + out[-150:])
+            except Exception as e:
+                self.toast("卸载失败：%s" % e)
+            self.apps = self.scan_apps(); self.render_apps()
         dlg.destroy()
 
     # ---------------- 健康使用设备 ----------------
     def page_tools(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         box.pack_start(self.head("工具与优化",
-                                 "白板、壁纸、输入法、加速、清理、卸载都在这里，全部本地运行、可逆。"),
+                                 "白板、壁纸、加速、清理、卸载都在这里；安装与更新会联网，卸载不等同可逆。"),
                        False, False, 0)
 
         c = self.card("加速引擎 · 疾风 Gale")
@@ -1246,8 +1323,10 @@ class Win(Gtk.Window):
         self.cursor.set_value(24)
         c2.pack_start(self.kv("指针大小", self.cursor), False, False, 0)
         c2.pack_start(self.btn("应用指针大小", self.apply_cursor), False, False, 0)
-        c2.pack_start(self.switch("粘滞键（连按 5 次 Shift 提示）", False, lambda v: None,
-                                  "此项在虚拟机上无可观察效果，仅保留开关位置。"), False, False, 0)
+        c2.pack_start(self.btn("键盘辅助功能（系统真实设置）",
+                              lambda: L.spawn("xfce4-accessibility-settings")), False, False, 0)
+        c2.pack_start(self.info("粘滞键、慢速键、弹跳键在 XFCE 辅助功能面板中设置；这里不再放假开关。"),
+                      False, False, 0)
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("屏幕阅读 / 屏幕键盘")
@@ -1273,27 +1352,35 @@ class Win(Gtk.Window):
     def install_pkg(self, pkg):
         self.toast("正在安装 %s…" % pkg)
         def work():
-            out = root("apt-install", pkg, timeout=600)
-            GLib.idle_add(self.toast, "安装结束：" + (out.strip().splitlines()[-1][:80] if out else ""))
+            try:
+                r = subprocess.run(ROOT + ["apt-install", pkg], capture_output=True,
+                                   text=True, timeout=900)
+                out = (r.stdout + r.stderr).strip()
+                msg = ("%s 安装完成" % pkg) if r.returncode == 0 else ("%s 安装失败：%s" % (pkg, out[-90:]))
+            except Exception as e:
+                msg = "%s 安装失败：%s" % (pkg, e)
+            GLib.idle_add(self.toast, msg)
         threading.Thread(target=work, daemon=True).start()
 
     def apply_font(self):
         pct = int(self.font_scale.get_value())
         size = 10.0 * pct / 100.0
-        sh("xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s 'Noto Sans CJK SC %.1f'" % size)
-        sh("xfconf-query -c xsettings -p /Xft/DPI -n -t int -s %d" % int(96 * pct / 100))
-        self.toast("字体已调整到 %d%%" % pct)
+        ok1 = xfset("xsettings", "/Gtk/FontName", "Noto Sans CJK SC %.1f" % size)
+        ok2 = xfset("xsettings", "/Xft/DPI", int(96 * pct / 100), "int")
+        self.toast("字体已调整到 %d%%" % pct if ok1 and ok2 else "字体设置写入失败")
 
     def toggle_contrast(self, on):
         th = "Greybird-dark" if on else "Greybird"
-        sh("xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s %s" % th)
-        sh("xfconf-query -c xfwm4 -p /general/theme -n -t string -s %s" % th)
-        self.toast("主题：" + th)
+        ok1 = xfset("xsettings", "/Net/ThemeName", th)
+        ok2 = xfset("xfwm4", "/general/theme", th)
+        self.toast("主题：" + th if ok1 and ok2 else "主题写入失败")
 
     def apply_cursor(self):
         px = int(self.cursor.get_value())
-        sh("xfconf-query -c xsettings -p /Gtk/CursorThemeSize -n -t int -s %d" % px)
-        self.toast("指针大小 %d" % px)
+        if xfset("xsettings", "/Gtk/CursorThemeSize", px, "int"):
+            self.toast("指针大小 %d" % px)
+        else:
+            self.toast("指针大小写入失败")
 
     # ---------------- 存储 ----------------
     def page_storage(self):
@@ -1314,8 +1401,9 @@ class Win(Gtk.Window):
         box.pack_start(c, False, False, 0)
 
         c2 = self.card("清理")
-        c2.pack_start(self.info("会清理：APT 缓存、systemd 日志（保留 32MB）、/tmp 临时文件。"
-                                "不会动你的文档和已装软件。"), False, False, 0)
+        c2.pack_start(self.info("会清理：APT 缓存、systemd 日志（保留 32MB）、"
+                                "/tmp 中未被进程占用的临时文件（Avery 自己的文件、X11/ICE socket 除外）。"
+                                "不会动你的文档、回收站和已装软件。"), False, False, 0)
         c2.pack_start(self.btn("一键清理", self.clean), False, False, 0)
         c2.pack_start(self.btn("清空回收站", self.empty_trash), False, False, 0)
         self.lbl_clean = self.info("")
@@ -1330,16 +1418,42 @@ class Win(Gtk.Window):
         return box
 
     def clean(self):
-        before = sh("df -h / | tail -1 | awk '{print $4}'")
-        out = root("clean-storage", timeout=120)
-        after = sh("df -h / | tail -1 | awk '{print $4}'")
-        self.lbl_clean.set_text("清理前可用 %s → 清理后可用 %s（%s）" % (before, after, out.strip()[:40]))
-        self.toast("清理完成")
+        before = sh("df -k / | awk 'NR==2{print $4}'").strip()
+        try:
+            r = subprocess.run(ROOT + ["clean-storage"], capture_output=True, text=True, timeout=180)
+            out = (r.stdout + r.stderr).strip()
+            ok = r.returncode == 0
+        except Exception as e:
+            out, ok = str(e), False
+        after = sh("df -k / | awk 'NR==2{print $4}'").strip()
+        try:
+            freed = max(0, (int(after) - int(before)) // 1024)
+        except Exception:
+            freed = 0
+        self.lbl_clean.set_text(("释放约 %d MB。" % freed if ok else "清理未完成。") + out[-120:])
+        self.toast("清理完成，释放约 %d MB" % freed if ok else "清理失败：" + out[:80])
 
     def empty_trash(self):
-        sh("rm -rf ~/.local/share/Trash/files/* ~/.local/share/Trash/info/* 2>/dev/null")
-        sh("xfdesktop --reload")
-        self.toast("回收站已清空")
+        d = Gtk.MessageDialog(transient_for=self.win, modal=True,
+                              message_type=Gtk.MessageType.WARNING,
+                              buttons=Gtk.ButtonsType.OK_CANCEL, text="清空回收站？")
+        d.format_secondary_text("此操作不可撤销。")
+        confirmed = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        if not confirmed:
+            return
+        ok = True
+        for sub in ("files", "info"):
+            p = os.path.expanduser("~/.local/share/Trash/" + sub)
+            for name in glob.glob(p + "/*") + glob.glob(p + "/.[!.]*"):
+                try:
+                    if os.path.isdir(name) and not os.path.islink(name):
+                        import shutil; shutil.rmtree(name)
+                    else:
+                        os.remove(name)
+                except Exception:
+                    ok = False
+        self.toast("回收站已清空" if ok else "部分文件未能删除，请检查占用")
 
     def scan_du(self):
         self.lbl_du.set_text("扫描中…")
@@ -1366,10 +1480,9 @@ class Win(Gtk.Window):
                 c.pack_start(self.info("状态：%s · 型号：%s" % (b["status"], b["model"] or "未知")),
                              False, False, 0)
                 box.pack_start(c, False, False, 0)
-            c2 = self.card("省电")
-            c2.pack_start(self.switch("低电量时自动降亮度", True, lambda v: self.toast("已记录")),
-                          False, False, 0)
-            c2.pack_start(self.switch("合盖后休眠", False, lambda v: self.toast("已记录")), False, False, 0)
+            c2 = self.card("省电与合盖")
+            c2.pack_start(self.btn("配置低亮度 / 合盖动作（XFCE 电源管理）",
+                                  lambda: L.spawn("xfce4-power-manager-settings")), False, False, 0)
             box.pack_start(c2, False, False, 0)
         else:
             c = self.card("没有检测到电池")
@@ -1381,10 +1494,8 @@ class Win(Gtk.Window):
             box.pack_start(c, False, False, 0)
 
         c3 = self.card("屏幕与休眠")
-        c3.pack_start(self.switch("空闲 10 分钟关闭屏幕", True, lambda v: self.toast("已记录")),
-                      False, False, 0)
-        c3.pack_start(self.switch("空闲 30 分钟自动锁屏", True, lambda v: self.toast("已记录")),
-                      False, False, 0)
+        c3.pack_start(self.btn("配置关屏 / 休眠 / 自动锁屏（系统真实设置）",
+                              lambda: L.spawn("xfce4-power-manager-settings")), False, False, 0)
         c3.pack_start(self.info("这些策略由 xfce4-power-manager 与 light-locker 执行；"
                                 "在虚拟机里关闭屏幕不影响宿主机。"), False, False, 0)
         box.pack_start(c3, False, False, 0)
@@ -1453,12 +1564,27 @@ class Win(Gtk.Window):
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("锁屏")
-        c3.pack_start(self.switch("空闲 10 分钟自动锁屏", True, lambda v: self.toast("已记录")),
-                      False, False, 0)
-        c3.pack_start(self.btn("立即锁屏", lambda: L.spawn("light-locker-command -l")),
-                      False, False, 0)
+        c3.pack_start(self.btn("配置空闲自动锁屏（light-locker 设置）",
+                              lambda: L.spawn("light-locker-settings")), False, False, 0)
+        c3.pack_start(self.btn("立即锁屏", lambda: self.do_lock()), False, False, 0)
+        c3.pack_start(self.info("会话锁由 light-locker 执行并走 PAM 校验；"
+                                "它挡得住 X 会话，不是自绘图片。"), False, False, 0)
         box.pack_start(c3, False, False, 0)
         return box
+
+    def do_lock(self):
+        """锁屏回真实结果：没设密码或没有 locker 时不能说"已锁定"。"""
+        try:
+            r = subprocess.run(["avery-lockscreen"], capture_output=True, text=True, timeout=15)
+        except Exception as e:
+            self.toast("锁屏失败：%s" % e)
+            return
+        if r.returncode == 0:
+            self.toast("已锁定")
+        elif r.returncode == 1:
+            self.toast("没有可用的锁屏服务；未锁定。请安装 light-locker")
+        else:
+            self.toast("已请求锁屏，但未检测到锁屏窗口")
 
     def change_pw(self):
         a, b = self.pw1.get_text(), self.pw2.get_text()
@@ -1466,9 +1592,20 @@ class Win(Gtk.Window):
             self.toast("密码至少 6 位"); return
         if a != b:
             self.toast("两次输入不一致"); return
-        out = root("set-password", os.environ.get("USER", "avery"), stdin=a + "\n")
+        try:
+            r = subprocess.run(ROOT + ["set-password"], input=a + "\n" + a + "\n",
+                               text=True, capture_output=True, timeout=30)
+            out = (r.stdout + r.stderr).strip()
+            ok = r.returncode == 0
+        except Exception as e:
+            out, ok = str(e), False
         self.pw1.set_text(""); self.pw2.set_text("")
-        self.toast(out.strip()[:60] or "已修改")
+        if ok:
+            root("pass-set", "on")
+            root("set-autologin", "off")
+            self.toast("密码已修改；密码状态与自动登录已同步")
+        else:
+            self.toast(out.strip()[:160] or "密码未修改")
 
     # ---------------- 隐私和安全 ----------------
     def page_privacy(self):
@@ -1491,17 +1628,18 @@ class Win(Gtk.Window):
 
         c3 = self.card("设备权限")
         cam = "有" if self.hw.get("camera") else "无"
-        c3.pack_start(self.kv("摄像头", cam + ("（/dev/video* 已存在，程序访问时会弹提示）"
+        c3.pack_start(self.kv("摄像头", cam + ("（检测到 /dev/video*；是否可访问取决于程序权限）"
                                                if self.hw.get("camera") else "")), False, False, 0)
         c3.pack_start(self.kv("麦克风", "已接入 PulseAudio" if sh("pactl list short sources")
                               else "未检测到"), False, False, 0)
         c3.pack_start(self.kv("定位", "未启用（系统不上报位置）"), False, False, 0)
-        c3.pack_start(self.kv("遥测", "关闭：Avery 不上传任何使用数据"), False, False, 0)
+        c3.pack_start(self.kv("遥测", "Avery 自带组件不主动上传使用统计；使用云端 AI 时，对话按请求发送给所配置服务"), False, False, 0)
         box.pack_start(c3, False, False, 0)
 
         c4p = self.card("应用权限")
-        c4p.pack_start(self.info("任何软件（含 AI 生成的软件、第三方开源软件）第一次访问摄像头、麦克风、"
-                                 "位置、文件、网络、录屏时，系统都会弹窗问你是否授权；拒绝的程序拿不到资源。"), False, False, 0)
+        c4p.pack_start(self.info("这里显示已接入 Avery 授权组件的调用记录与自愿授权状态。"
+                                 "它不是第三方应用强制沙箱；普通 Linux 软件仍由系统用户权限和 AppArmor 等机制约束。"),
+                       False, False, 0)
         perms = sh("avery-permctl list 2>/dev/null")
         c4p.pack_start(self.info(perms or "暂无应用申请过权限", mono=True), False, False, 0)
         rowp = Gtk.Box(spacing=8)
@@ -1515,7 +1653,7 @@ class Win(Gtk.Window):
                                 "可在任务管理器里查看。"), False, False, 0)
         c4.pack_start(self.btn("查看审计日志", lambda: L.spawn("mousepad %s" % L.AUDIT)),
                       False, False, 0)
-        c4.pack_start(self.btn("查看登录记录", lambda: L.spawn("mousepad /var/log/auth.log")),
+        c4.pack_start(self.btn("查看登录记录", lambda: self.show_text("最近登录记录", sh("last -n 50 2>&1", 10))),
                       False, False, 0)
         box.pack_start(c4, False, False, 0)
         return box
@@ -1555,7 +1693,8 @@ class Win(Gtk.Window):
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("登录")
-        al = sh("grep -h '^autologin-user=' /etc/lightdm/lightdm.conf 2>/dev/null")
+        al = sh("grep -rh '^autologin-user=' /etc/lightdm/lightdm.conf "
+                "/etc/lightdm/lightdm.conf.d/ 2>/dev/null | tail -1")
         c3.pack_start(self.switch("开机自动登录到 %s" % me, bool(al.strip()), self.set_autologin,
                                   "自动登录会跳过密码输入；共用电脑建议关闭。"), False, False, 0)
         c3.pack_start(self.btn("修改密码…", lambda: self.show_page("bio")), False, False, 0)

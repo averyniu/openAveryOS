@@ -6,6 +6,7 @@
 # 回收站默认不动：里面是"删了还想找回"的文件，清掉不可恢复（avery-clean trash 才清）
 set -u
 MODE=${1:-all}
+case "$MODE" in all|mem|trash) ;; *) echo "用法：avery-clean [all|mem|trash]" >&2; exit 2 ;; esac
 before=$(df -k / | awk 'NR==2{print $4}')
 
 mem_before=$(free -m | awk '/Mem:/{print $7}')
@@ -33,8 +34,14 @@ rm -rf ~/.cache/mesa_shader_cache/* 2>/dev/null
 rm -rf ~/.cache/pip 2>/dev/null
 # 2) 临时文件
 # 只清 3 天前的临时文件，且跳过仍被进程占用的（避免把正在录屏/下载的东西删掉）
-find /tmp -mindepth 1 -maxdepth 1 -mtime +3 2>/dev/null | while read -r f; do
-  lsof -- "$f" >/dev/null 2>&1 || rm -rf -- "$f" 2>/dev/null
+# lsof 不存在时宁可不删：旧版把“检测工具缺失”当成“文件没被占用”。
+find /tmp -mindepth 1 -maxdepth 1 -mtime +3 -print0 2>/dev/null | while IFS= read -r -d '' f; do
+  case "$f" in
+    /tmp/avery-*|/tmp/.X11-unix|/tmp/.ICE-unix|/tmp/systemd-private-*) continue ;;
+  esac
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -- "$f" >/dev/null 2>&1 || rm -rf -- "$f" 2>/dev/null
+  fi
 done
 # 3) 系统日志（只留最近 3 天）
 sudo -n journalctl --vacuum-time=3d >/dev/null 2>&1 || true

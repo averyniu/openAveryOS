@@ -38,7 +38,11 @@ done
 # 恢复失败要在界面上说出来，不能让用户以为"保护生效了"（v106 修）
 if [ "$changed" -gt 0 ]; then
   miss=0
-  for f in $LIST; do [ -f "$SRC/$f" ] || miss=$((miss+1)); done
+  for f in $LIST; do
+    if [ -f "$BAK/$f" ]; then
+      { [ ! -f "$SRC/$f" ] || ! cmp -s "$SRC/$f" "$BAK/$f"; } && miss=$((miss+1))
+    fi
+  done
   if [ "$miss" -gt 0 ]; then
     notify-send "部分应用入口未能恢复" "$miss 个入口仍缺失，可能没有写入 /usr/share/applications 的权限" 2>/dev/null
   else

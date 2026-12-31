@@ -1,4 +1,68 @@
 #!/bin/bash
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-exec python3 /opt/avery/avery-lockscreen.py "$@"
+#
+# 真正的会话锁：light-locker / xflock4 / xscreensaver + PAM。
+# v107 起不再用"根窗口画一张锁屏图"冒充锁定（那挡不住任何 X 客户端操作，还会自动放行）。
+# /tmp/avery.lock 只作为"当前已锁"的状态标记，供胶囊、看门狗、健康使用设备读取；
+# 标记的建立与清除都跟随真实锁屏窗口是否存在，不会自己消失。
+export DISPLAY="${DISPLAY:-:0}"
+MARK=/tmp/avery.lock
+LOCKERS='light-locker|xscreensaver|xfce4-screensaver|gnome-screensaver|i3lock|slock'
+
+active_class() {
+  local wid
+  wid=$(xprop -root _NET_ACTIVE_WINDOW 2>/dev/null | awk '{print $NF}')
+  if [ -z "$wid" ] || [ "$wid" = "0x0" ]; then return 0; fi
+  xprop -id "$wid" WM_CLASS 2>/dev/null | tr 'A-Z' 'a-z'
+}
+
+is_locked() { active_class | grep -Eq "$LOCKERS"; }
+
+run_locker() {
+  if command -v light-locker-command >/dev/null 2>&1; then
+    light-locker-command -l && return 0
+  fi
+  if command -v xflock4 >/dev/null 2>&1; then
+    xflock4 && return 0
+  fi
+  if command -v xscreensaver-command >/dev/null 2>&1; then
+    xscreensaver-command -lock && return 0
+  fi
+  return 1
+}
+
+if ! run_locker; then
+  notify-send -u critical "Avery 锁屏" \
+    "系统里没有可用的锁屏服务（light-locker / xflock4 / xscreensaver），本次未锁定。" \
+    2>/dev/null || true
+  exit 1
+fi
+
+# 等锁屏窗口真正接管画面（最多 3 秒），确认"锁住了"再打标记。
+rm -f "$MARK" 2>/dev/null
+for _ in 1 2 3 4 5 6; do
+  if is_locked; then
+    : >"$MARK" 2>/dev/null
+    break
+  fi
+  sleep 0.5
+done
+
+if [ ! -f "$MARK" ]; then
+  notify-send -u normal "Avery 锁屏" \
+    "已请求锁屏，但没检测到锁屏窗口；请检查 light-locker 是否安装。" 2>/dev/null || true
+  exit 2
+fi
+
+# 解锁后清除标记（跟随真实锁屏窗口，最长 24 小时，避免残留进程）。
+(
+  i=0
+  while is_locked; do
+    sleep 1
+    i=$((i + 1))
+    [ "$i" -gt 86400 ] && break
+  done
+  rm -f "$MARK" 2>/dev/null
+) </dev/null >/dev/null 2>&1 &
+exit 0

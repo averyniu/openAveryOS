@@ -17,12 +17,11 @@ setp() {
   timeout 3 xfconf-query -c xsettings -p "$1" -s "$2" >/dev/null 2>&1 && return 0
   timeout 3 xfconf-query -c xsettings -p "$1" -n -t "$3" -s "$2" >/dev/null 2>&1
 }
-setp /Xft/DPI "$DPI" int
-# 只放大字体（DPI），不再叠加整数缩放倍率：两者一起用会把 1080p 撑成 2 倍界面（v106 修）
+# DPI 与整数缩放二选一：两个一起给就是双重放大，4K 上字会大到溢出。
+# 4K/超宽走整数 2 倍（界面元素整齐），此时 DPI 必须回到 96；否则只调 DPI。
 XFCE_SCALE=1
-case "$W" in
-  *[0-9]) [ "$W" -ge 3200 ] && XFCE_SCALE=2 ;;
-esac
+if [ "$W" -ge 3200 ]; then XFCE_SCALE=2; DPI=96; fi
+setp /Xft/DPI "$DPI" int
 setp /Gdk/WindowScalingFactor "$XFCE_SCALE" int
 setp /Xft/Antialias 1 int
 setp /Xft/HintStyle hintslight string

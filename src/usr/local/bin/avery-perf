@@ -14,7 +14,7 @@ read -r i2 t2 <<EOF
 $(cpu_line)
 EOF
 di=$((i2 - i1)); dt=$((t2 - t1))
-if [ "$dt" -gt 0 ]; then idle_cpu=$((100 - (100 * (dt - di) / dt))); else idle_cpu=""; fi
+if [ "$dt" -gt 0 ]; then cpu_usage=$((100 * (dt - di) / dt)); else cpu_usage=-1; fi
 # [a] 写法避免匹配到自己这条命令；再兜底按进程名找（胶囊由 wrapper 启动时 cmdline 里没有 .py）
 dock_pid=""
 for p in $(pgrep -f "avery-dock" 2>/dev/null); do
@@ -33,12 +33,12 @@ comp=$(xfconf-query -c xfwm4 -p /general/use_compositing 2>/dev/null || echo unk
 wall=$(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E 'last-image$' | head -1 | xargs -r -I{} xfconf-query -c xfce4-desktop -p {})
 perf=$(cat "$HOME/.config/avery/perf" 2>/dev/null || echo unknown)
 fail=0
-[ -n "$idle_cpu" ] && [ "$idle_cpu" -gt "$CPU_MAX" ] && fail=1
+[ "$cpu_usage" -ge 0 ] && [ "$cpu_usage" -le "$CPU_MAX" ] || fail=1
 # 胶囊没在跑就不能算"内存达标"（旧版记 0MB 直接 PASS，等于假验收）
 [ "$dock_running" -eq 0 ] && fail=1
 [ "$dock_mem" -gt "$DOCK_MEM_MAX" ] && fail=1
 echo "{"
-echo "  \"idle_cpu_percent\": $idle_cpu, \"limit\": $CPU_MAX,"
+echo "  \"cpu_usage_percent\": $cpu_usage, \"limit\": $CPU_MAX,"
 echo "  \"dock_rss_mb\": $dock_mem, \"limit\": $DOCK_MEM_MAX, \"dock_running\": $dock_running,"
 echo "  \"compositing\": \"$comp\","
 echo "  \"wallpaper\": \"$wall\","

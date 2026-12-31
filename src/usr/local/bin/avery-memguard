@@ -7,7 +7,8 @@
 THRESH_PCT=8
 # 普通用户写不了 drop_caches；旧版每 30 秒 sync 一次却什么也回收不了（v106 修）
 CAN_DROP=0
-if { echo 1 > /proc/sys/vm/drop_caches; } 2>/dev/null; then
+# 只探测权限，不为探测而真正清一次缓存。
+if [ -w /proc/sys/vm/drop_caches ]; then
   CAN_DROP=1
 elif sudo -n true 2>/dev/null; then
   CAN_DROP=2

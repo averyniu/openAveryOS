@@ -5,7 +5,6 @@
 set +e
 export DISPLAY="${DISPLAY:-:0}"
 # 1) XFCE 指针加速归零、阈值最小
-for p in $(timeout 3 xfconf-query -c pointers -l 2>/dev/null | grep -E "Acceleration$|Threshold$"); do :; done
 # 属性通常已存在：先 -s，失败再 -n -t（顺序写反 + -n 会直接报错，加速从来没关掉过）（v106 修）
 setp() {
   timeout 3 xfconf-query -c "$1" -p "$2" -s "$3" >/dev/null 2>&1 && return 0

@@ -7,7 +7,7 @@
 单实例窗口：左侧分区列表（容量条），右侧设备摘要（CPU / 内存 / 显卡 / 网络 / 外设），
 双击或「打开」用文件管理器进入对应挂载点。
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, re
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -173,8 +173,22 @@ class Win(Gtk.Window):
                                  False, False, 0)
 
     def open_path(self, mount):
-        subprocess.Popen(["thunar", mount], stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        """有 Thunar 用 Thunar，否则退回 xdg-open；两者都没有时要提示，不能静默失败。"""
+        for argv in (["thunar", mount], ["xdg-open", mount]):
+            try:
+                subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                return
+            except FileNotFoundError:
+                continue
+            except Exception:
+                continue
+        d = Gtk.MessageDialog(transient_for=self, modal=True,
+                              message_type=Gtk.MessageType.WARNING,
+                              buttons=Gtk.ButtonsType.OK,
+                              text="无法打开 %s" % mount)
+        d.format_secondary_text("系统里没有文件管理器（thunar / xdg-open），请安装或手动进入该目录。")
+        d.run(); d.destroy()
 
     def on_key(self, w, e):
         if e.keyval == Gdk.KEY_Escape:
@@ -239,8 +253,7 @@ class ExtWin(Gtk.Window):
         for ln in blocks.splitlines():
             if not ln.strip():
                 continue
-            kv = dict(x.split("=", 1) for x in ln.split(" ") if "=" in x)
-            kv = {k: v.strip('"') for k, v in kv.items()}
+            kv = dict(re.findall(r'(\w+)="([^"]*)"', ln))
             rm = kv.get("RM") == "1"
             if kv.get("TYPE") in ("disk", "part") and (rm or kv.get("MOUNTPOINT", "").startswith("/media")
                                                        or kv.get("MOUNTPOINT", "").startswith("/mnt")):
@@ -271,11 +284,22 @@ class ExtWin(Gtk.Window):
 
 
 def main():
-    # 单实例
-    if run("pgrep -fc avery-computer.py") and not os.environ.get("AVERY_FORCE"):
-        wid = run("wmctrl -l | grep -m1 '此电脑' | awk '{print $1}'")
-        if wid:
-            run("wmctrl -i -a %s" % wid)
+    # 单实例：用 PID 文件锁判断，不再靠 pgrep 计数（会把自己算进去，且拿不到窗口就误开第二个）
+    lockp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                         "avery-computer-%d.lock" % os.getuid())
+    if not os.environ.get("AVERY_FORCE"):
+        try:
+            fh = open(lockp, "w")
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fh.write(str(os.getpid())); fh.flush()
+        except OSError:
+            wid = run("wmctrl -l | grep -m1 '此电脑' | awk '{print $1}'")
+            if wid:
+                run("wmctrl -i -a %s" % wid)
+            else:
+                # 已有实例但没有窗口（可能正在关闭）：不要开第二个
+                pass
             return
     Win()
     Gtk.main()

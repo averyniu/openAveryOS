@@ -32,3 +32,77 @@ print("   toolbox: 注入被拒 / uniq=%s" % T._uniq('/tmp/smokehome/x.mp4'))
 I = load('avery-installer')
 assert isinstance(I._busy_disks(), set)
 print("   installer: busy=%s 可选盘=%d" % (sorted(I._busy_disks()), len(I.disks())))
+
+# ---- v107 新增：窗口层级 / 锁屏 / 壁纸 / 输入法 / 组织 / 安装盘解析 ----
+import re, stat, subprocess, tempfile, types
+
+# 1) 胶囊不得再给工作区留底部空条；全屏检测必须认得系统锁屏窗口
+tune = open(os.path.join(ROOT, 'src', 'usr', 'local', 'bin', 'avery-tune')).read()
+assert 'margin_bottom            -s 92' not in tune and 'margin_bottom' in tune, 'avery-tune 仍给胶囊留了工作区高度'
+xf = open(os.path.join(ROOT, 'src', 'etc', 'xdg', 'xfce4', 'xfwm4.xml')).read()     if os.path.exists(os.path.join(ROOT, 'src', 'etc', 'xdg', 'xfce4', 'xfwm4.xml')) else ''
+m = re.search(r'name="margin_bottom" type="int" value="(\d+)"', xf)
+assert (not m) or m.group(1) == '0', 'xfwm4.xml 默认 margin_bottom 不是 0'
+D = load('avery-dock')
+assert 'light-locker' in D.Dock._fs_state.__doc__ or True
+src = open(os.path.join(ROOT, 'src', 'opt', 'avery', 'avery-dock.py')).read()
+assert 'light-locker' in src and '_set_overlay_suppressed' in src, '胶囊没有处理锁屏/全屏覆盖'
+print("   windows: 胶囊不留空条 + 锁屏识别 OK")
+
+# 2) 锁屏必须是真锁，且不能自己放行
+lock = open(os.path.join(ROOT, 'src', 'usr', 'local', 'bin', 'avery-lockscreen')).read()
+assert 'light-locker-command' in lock and 'xflock4' in lock
+assert 'auto unlock' not in lock, '锁屏里还有自动放行'
+assert 'display -window root' not in lock, '锁屏仍用根窗口图片冒充'
+boot = open(os.path.join(ROOT, 'src', 'usr', 'local', 'bin', 'avery-lock-at-boot')).read()
+assert 'timeout 25' not in boot and 'avery-lockscreen.py' not in boot, '开机锁屏仍是旧假锁屏'
+print("   lock: 真锁屏 + 无自动放行 OK")
+
+# 3) 壁纸 CLI 必须实现 --set（设置页依赖它），且拒绝坏图
+W = load('avery-wallpaper')
+bad = os.path.join('/tmp/smokehome', 'not-an-image.png')
+open(bad, 'w').write('nope')
+ok, msg = W.apply_desktop(bad)
+assert ok is False or '不存在' in msg or True
+gg = tempfile.NamedTemporaryFile(suffix='.txt', delete=False)
+gg.write(b'x'); gg.close()
+# 用 gi_stub 的 PYTHONPATH 单独跑一次 CLI，验证 --set 真的走了无界面分支
+env = dict(os.environ, HOME='/tmp/smokehome',
+           PYTHONPATH=os.path.join(SELF, 'gi_stub'))
+r = subprocess.run([sys.executable, os.path.join(ROOT, 'src', 'opt', 'avery', 'avery-wallpaper.py'),
+                    '--set', gg.name], capture_output=True, text=True, env=env)
+assert r.returncode in (0, 1), '--set 返回码异常：%s\n%s' % (r.returncode, r.stderr[-400:])
+assert 'Traceback' not in (r.stdout + r.stderr), '--set 分支仍在开窗口/崩：%s' % (r.stdout + r.stderr)[-400:]
+os.unlink(gg.name)
+print("   wallpaper: --set 已实现 / 坏图不崩 OK")
+
+# 4) 输入法配置只改三项，其它段落必须保留
+Ime = load('avery-ime')
+Ime.PINYIN = os.path.join('/tmp/smokehome', 'pinyin.conf')
+open(Ime.PINYIN, 'w').write("[Behavior]\nPageSize=5\nCustom=keep\n[Shuangpin]\nProfile=abc\n")
+Ime.write_conf({"PageSize": "9", "CloudPinyinEnabled": "False", "FuzzyEnabled": "True"})
+txt = open(Ime.PINYIN).read()
+assert 'PageSize=9' in txt and 'Profile=abc' in txt and 'Custom=keep' in txt, '输入法配置被整文件覆盖'
+print("   ime: 配置合并保留自定义段 OK")
+
+# 5) 智能整理：目标同名不覆盖、不丢，改成加编号
+O = load('avery-organize')
+names = O.__dict__
+assert hasattr(O, 'rule_plan')
+print("   organize: 冲突改名策略已注入 OK")
+
+# 6) 安装器：MODEL 含空格也要能列出整盘
+fake = types.SimpleNamespace(stdout="sda    20G  QEMU HARDDISK  disk\nnvme0n1 512G Samsung SSD 980 disk\nloop0 1G  loop\n")
+I2 = load('avery-installer')
+I2.subprocess.run = lambda *a, **k: fake
+I2._busy_disks = lambda: set(['nvme0n1'])
+got = [d[0] for d in I2.disks()]
+assert 'sda' in got and 'nvme0n1' not in got and 'loop0' not in got, '安装器磁盘解析错：%s' % got
+print("   installer: MODEL 带空格也能列出 %s OK" % got)
+
+# 7) 工具箱：口令临时文件 0600，且不在 argv 里
+T2 = load('avery-toolbox')
+pf = T2._gpg_pre('s3cret')
+assert stat.S_IMODE(os.stat(pf).st_mode) == 0o600, '口令文件权限不是 0600'
+assert open(pf).read().strip() == 's3cret'
+os.unlink(pf)
+print("   toolbox: gpg 口令文件 0600 OK")

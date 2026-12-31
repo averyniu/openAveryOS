@@ -60,7 +60,7 @@ DANGER = ("rm -rf /", "rm -rf /*", "mkfs", "dd if=/dev/zero of=/dev/sd", ":(){",
           "mv /* /dev/null", "dd of=/dev/sd", "wipefs", "mkswap /dev/sd")
 
 RISK_HIGH = ("install_package",)
-RISK_MID = ("run_command", "run_background", "write_file", "make_dir", "trash_path", "kill_process")
+RISK_MID = ("run_command", "run_background", "write_file", "make_dir", "trash_path", "kill_process", "type_text")
 
 # ------------------------------------------------------------------ 工具定义
 def _f(name, desc, props=None, req=None):
@@ -170,7 +170,12 @@ def md2markup(text):
 
 def fmt_args(args):
     try:
-        d = json.dumps(args, ensure_ascii=False)
+        safe = dict(args) if isinstance(args, dict) else args
+        if isinstance(safe, dict):
+            for k in list(safe):
+                if k.lower() in ("password", "key", "token", "api_key", "apikey"):
+                    safe[k] = "******"
+        d = json.dumps(safe, ensure_ascii=False)
     except Exception:
         d = str(args)
     return d if len(d) <= 110 else d[:107] + "…"
@@ -377,6 +382,7 @@ class App(Gtk.Window):
             tmp = SESS_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.sessions[:40], f, ensure_ascii=False)
+            os.chmod(tmp, 0o600)
             os.replace(tmp, SESS_FILE)
         except Exception:
             pass
@@ -611,12 +617,14 @@ class App(Gtk.Window):
         return self.cfg.get("base", "").rstrip("/") + "/chat/completions"
 
     def _open(self, req, timeout):
+        # 与 averylib 同一口径：证书失败不能自动带 API Key 做不校验重试。
         try:
             return urllib.request.urlopen(req, timeout=timeout,
                                           context=ssl.create_default_context())
         except urllib.error.URLError as e:
             r = getattr(e, "reason", e)
-            if isinstance(r, ssl.SSLError) or "CERTIFICATE" in str(r):
+            cert_error = isinstance(r, ssl.SSLError) or "CERTIFICATE" in str(r)
+            if cert_error and os.environ.get("AVERY_ALLOW_INSECURE_TLS") == "1":
                 return urllib.request.urlopen(req, timeout=timeout,
                                               context=ssl._create_unverified_context())
             raise
@@ -707,6 +715,9 @@ class App(Gtk.Window):
                     GLib.idle_add(self.done, "", "已停止", True)
                     return
                 content, calls, usage = self.call_model(msgs)
+                if self.cancel:
+                    GLib.idle_add(self.done, "", "已停止", True)
+                    return
                 if usage.get("total_tokens"):
                     self.tokens += int(usage["total_tokens"])
                 if not calls:
@@ -740,7 +751,9 @@ class App(Gtk.Window):
                         self._call_ui(self.set_card, card, "err", "用户已停止")
                         GLib.idle_add(self.done, "", "已停止", True)
                         return
-                    result = self._call_ui(self.exec_tool, fn, args)
+                    # 只有审批在 GTK 主线程；真正执行留在后台线程，避免长命令卡死 UI/停止按钮。
+                    denied = self._call_ui(self.authorize_tool, fn, args)
+                    result = denied if denied else self.exec_tool(fn, args, authorized=True)
                     ok = not (str(result).startswith("用户拒绝") or str(result).startswith("已阻止")
                               or str(result).startswith("执行失败") or str(result).startswith("未知工具"))
                     self._call_ui(self.set_card, card, "ok" if ok else "err", result)
@@ -842,20 +855,19 @@ class App(Gtk.Window):
                     "rm ", "sudo", "apt", "pip", "dd ", "mkfs", "chmod", "chown", "systemctl",
                     "kill", "pkill", "> /etc", "mv /", "curl | sh", "wget | sh")):
                 return True
-            return name in ("write_file", "trash_path", "kill_process", "make_dir")
+            return name in ("write_file", "trash_path", "kill_process", "make_dir",
+                             "type_text", "run_background")
         return False
 
     # ---------------- 工具实现 ----------------
-    def exec_tool(self, name, args):
+    def authorize_tool(self, name, args):
+        """在 GTK 主线程做危险判定/弹窗；返回空串表示允许，否则为拒绝原因。"""
         cmd_check = ""
-        if name == "run_command":
-            cmd_check = str(args.get("command", ""))
-        elif name == "run_background":
+        if name in ("run_command", "run_background"):
             cmd_check = str(args.get("command", ""))
         if cmd_check and any(d in cmd_check for d in DANGER):
             L.audit("ai_blocked", cmd_check, ok=False)
             return "已阻止：这条命令可能破坏系统。如确需执行请自己在终端运行。"
-
         if self.need_confirm(name, args):
             label = {"run_command": "允许 AI 执行这条命令？", "run_background": "允许 AI 后台执行？",
                      "install_package": "允许 AI 安装软件包？", "write_file": "允许 AI 写入文件？",
@@ -866,7 +878,13 @@ class App(Gtk.Window):
             if not self.confirm(label, detail):
                 L.audit("ai_denied", "%s %s" % (name, detail), ok=False)
                 return "用户拒绝了这个操作"
+        return ""
 
+    def exec_tool(self, name, args, authorized=False):
+        if not authorized:
+            denied = self.authorize_tool(name, args)
+            if denied:
+                return denied
         try:
             r = self._dispatch(name, args)
         except Exception as e:
@@ -877,6 +895,8 @@ class App(Gtk.Window):
 
     def _dispatch(self, name, args):
         cfg = self.cfg
+        if name.startswith("mouse_") and not cfg.get("allow_mouse", False):
+            return "已阻止：用户关闭了自动鼠标权限"
         # ---- 信息类
         if name == "system_info":
             out = [L.run("uname -srm"),
@@ -906,8 +926,10 @@ class App(Gtk.Window):
             pid = int(args.get("pid", 0))
             if pid <= 1:
                 return "PID 不合法"
-            L.run("kill %d" % pid)
-            return "已向 PID %d 发送终止信号" % pid
+            # 走 avery-kill 的系统进程保护名单，不能绕过胶囊/会话保护。
+            r = subprocess.run(["avery-kill", str(pid)], capture_output=True,
+                               text=True, timeout=15)
+            return (r.stdout + r.stderr).strip() or "avery-kill 返回 %d" % r.returncode
         if name == "disk_usage":
             return L.run("df -h | grep -Ev 'tmpfs|udev|loop'")
         if name == "net_info":
@@ -940,8 +962,8 @@ class App(Gtk.Window):
             p = os.path.expanduser(str(args.get("path", "~")))
             if not os.path.exists(p):
                 return "路径不存在：%s" % p
-            L.spawn("xdg-open '%s'" % p.replace("'", ""))
-            return "已打开 %s" % p
+            subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return "已请求打开 %s" % p
         if name == "window_list":
             out = L.run("wmctrl -l 2>/dev/null")
             return out or "当前没有窗口"
@@ -959,16 +981,25 @@ class App(Gtk.Window):
             if action == "close":
                 # 与胶囊一致：只请窗口自己关，不在 AI 侧杀进程（v106 定稿）
                 L.spawn("wmctrl -i -c " + wid)
-                return "已关闭「%s」" % title
+                return "已请求关闭「%s」（若应用有未保存内容，可能弹确认）" % title
             if action == "minimize":
-                L.spawn("wmctrl -i -r %s -b add,hidden" % wid)
-                return "已最小化「%s」" % title
+                try:
+                    dec = str(int(wid, 0))
+                    r = subprocess.run(["xdotool", "windowminimize", dec], timeout=8)
+                    if r.returncode != 0:
+                        raise RuntimeError("xdotool failed")
+                except Exception:
+                    subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "add,hidden"], timeout=8)
+                return "已请求最小化「%s」" % title
+            subprocess.run(["wmctrl", "-i", "-r", wid, "-b", "remove,hidden"], timeout=8)
             L.spawn("wmctrl -i -a " + wid)
-            return "已切到「%s」" % title
+            return "已请求切到「%s」" % title
         if name == "workspace":
             tgt = str(args.get("target", "next"))
-            L.spawn("avery-ws " + (tgt if tgt in ("next", "prev") else str(tgt)))
-            return "已切换工作区 %s" % tgt
+            if tgt not in ("next", "prev") and tgt not in ("1", "2", "3", "4"):
+                return "工作区只支持 1-4 / next / prev"
+            subprocess.Popen(["avery-ws", tgt])
+            return "已请求切换工作区 %s" % tgt
 
         # ---- 文件
         if name == "list_dir":
@@ -1014,13 +1045,16 @@ class App(Gtk.Window):
             if not os.path.exists(p):
                 return "路径不存在：%s" % p
             # 路径里有单引号时旧的 replace("'","") 会把路径改错甚至删错（v106 修）
-            subprocess.run(["gio", "trash", "--", p], capture_output=True, timeout=20)
+            r = subprocess.run(["gio", "trash", "--", p], capture_output=True,
+                               text=True, timeout=20)
+            if r.returncode != 0:
+                return "执行失败：回收站操作未成功：%s" % (r.stderr or r.stdout)[-300:]
             return "已移到回收站：%s" % p
 
         # ---- 执行
         if name in ("run_command", "run_background") and not cfg.get("allow_shell", False):
             # 设置里那个"允许执行命令"开关以前只存不用，等于摆设（v106 修）
-            return "设置里「允许 AI 执行终端命令」是关闭状态（默认关闭），需要你在 设置 → AveryAI 里手动打开"
+            return "已阻止：设置里「允许 AI 执行终端命令」是关闭状态（默认关闭），需要你在 设置 → AveryAI 里手动打开"
         if name == "run_command":
             try:
                 out = subprocess.run(str(args.get("command", "")), shell=True, capture_output=True,
@@ -1032,8 +1066,12 @@ class App(Gtk.Window):
                 return "执行超时（>%ss）" % args.get("timeout", 90)
         if name == "run_background":
             cmd = str(args.get("command", ""))
-            L.spawn("nohup sh -c '%s' >/tmp/avery-bg.log 2>&1 &" % cmd.replace("'", "'\\''"))
-            return "已在后台启动：%s（日志 /tmp/avery-bg.log）" % cmd[:80]
+            log = os.path.expanduser("~/.cache/avery-bg-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            with open(log, "ab") as lf:
+                p = subprocess.Popen(["/bin/bash", "-lc", cmd], cwd=os.path.expanduser("~"),
+                                     stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+            return "已在后台启动 PID %d：%s（日志 %s）" % (p.pid, cmd[:80], log)
         if name == "install_package":
             pk = str(args.get("packages", "")).strip()
             if not pk:
@@ -1050,11 +1088,23 @@ class App(Gtk.Window):
 
         # ---- 屏幕 / 输入
         if name == "screenshot":
-            pics = L.run("xdg-user-dir PICTURES 2>/dev/null") or os.path.expanduser("~/Pictures")
+            pics = (L.run("xdg-user-dir PICTURES 2>/dev/null") or "").strip() \
+                   or os.path.expanduser("~/Pictures")
             p = os.path.join(pics, "截图-%s.png" % time.strftime("%m%d-%H%M%S"))
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            L.run("xfce4-screenshooter -f -s '%s'" % p, 15)
-            return "截图已保存：%s" % p
+            # 路径走参数数组，不拼 shell；截图进程可能异步写盘，所以按"文件真的出现"判定成功，
+            # 旧版不看结果就回"已保存"，用户找不到文件（v107 修）
+            try:
+                r = subprocess.run(["xfce4-screenshooter", "-f", "-s", p],
+                                   capture_output=True, text=True, timeout=20)
+            except Exception as e:
+                return "截图失败：%s" % e
+            for _ in range(20):
+                if os.path.exists(p) and os.path.getsize(p) > 1024:
+                    return "截图已保存：%s" % p
+                time.sleep(0.1)
+            return "截图失败：没有生成文件（退出码 %d，%s）" % (
+                r.returncode, (r.stderr or r.stdout or '')[:200])
         if name == "mouse_click":
             if not cfg.get("allow_mouse", True):
                 return "用户关闭了鼠标接管权限"
@@ -1104,16 +1154,17 @@ class App(Gtk.Window):
             except Exception as e:
                 return "写入失败：%s" % e
         if name == "notify":
-            L.spawn("notify-send 'Avery AI' '%s'" % str(args.get("text", ""))[:120].replace("'", ""))
-            return "已发送通知"
+            subprocess.Popen(["notify-send", "Avery AI", str(args.get("text", ""))[:120]])
+            return "已请求发送通知"
 
         # ---- 系统设置
         if name == "volume":
             act = str(args.get("action", "get"))
             if act == "set":
                 v = max(0, min(150, int(args.get("value", 50))))
-                L.run("pactl set-sink-volume @DEFAULT_SINK@ %d%%" % v)
-                return "音量已设为 %d%%" % v
+                L.run("pactl set-sink-volume @DEFAULT_SINK@ %d%%" % v, 8)
+                cur = L.run("pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null | head -1")
+                return ("音量已设为 %d%%" % v) if cur.strip() else "设置音量失败（没有音频服务）"
             if act == "mute":
                 L.run("pactl set-sink-mute @DEFAULT_SINK@ 1")
                 return "已静音"
@@ -1128,8 +1179,10 @@ class App(Gtk.Window):
                 return "没有检测到显示器"
             if act == "set":
                 v = max(10, min(100, int(args.get("value", 80))))
-                L.run("xrandr --output %s --brightness %.2f" % (out, v / 100.0))
-                return "亮度已设为 %d%%（%s）" % (v, out)
+                L.run("xrandr --output %s --brightness %.2f" % (out, v / 100.0), 8)
+                cur = L.run("xrandr --verbose 2>/dev/null | grep -A1 '^%s connected' | grep -m1 Brightness" % out)
+                return ("亮度已设为 %d%%（%s）" % (v, out)) if cur.strip() else \
+                       "亮度设置失败：显示器 %s 不支持软件调光" % out
             return "当前显示器：%s（可用 set 设置 10-100）" % out
         if name == "wifi":
             act = str(args.get("action", "status"))
@@ -1138,20 +1191,30 @@ class App(Gtk.Window):
             if act == "connect":
                 ssid = str(args.get("ssid", ""))
                 pwd = str(args.get("password", ""))
-                cmd = "nmcli dev wifi connect '%s'" % ssid
+                if not ssid:
+                    return "缺少 Wi-Fi 名称"
+                cmd = ["nmcli", "dev", "wifi", "connect", ssid]
                 if pwd:
-                    cmd += " password '%s'" % pwd
-                return L.run(cmd, 40) or "连接命令已执行"
+                    cmd += ["password", pwd]
+                try:
+                    r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+                    return "退出码 %d\n%s" % (r.returncode, (r.stdout + r.stderr)[-1200:])
+                except Exception as e:
+                    return "执行失败：%s" % e
             return (L.run("nmcli -t -f ACTIVE,SSID,SIGNAL dev wifi 2>/dev/null | grep '^yes'")
                     or L.run("nmcli general status 2>/dev/null"))
         if name == "bluetooth":
             act = str(args.get("action", "status"))
-            if act == "on":
-                L.run("rfkill unblock bluetooth; bluetoothctl power on 2>/dev/null", 15)
-                return "蓝牙已开启"
-            if act == "off":
-                L.run("bluetoothctl power off 2>/dev/null", 15)
-                return "蓝牙已关闭"
+            if act in ("on", "off"):
+                if act == "on":
+                    L.run("rfkill unblock bluetooth 2>/dev/null", 8)
+                L.run("bluetoothctl power %s 2>/dev/null" % act, 15)
+                st = L.run("bluetoothctl show 2>/dev/null | grep -m1 Powered")
+                if "yes" in (st or "").lower():
+                    return "蓝牙已开启"
+                if "no" in (st or "").lower():
+                    return "蓝牙已关闭"
+                return "蓝牙状态未知或不可用（没有 bluetoothctl 输出）"
             if act == "scan":
                 L.run("timeout 8 bluetoothctl --timeout 6 scan on 2>/dev/null", 12)
                 return L.run("bluetoothctl devices 2>/dev/null") or "没有发现设备"
@@ -1169,10 +1232,19 @@ class App(Gtk.Window):
                 u = "https://" + u
             if not cfg.get("allow_browser", True):
                 return "用户关闭了浏览器接管权限"
-            L.spawn("firefox '%s' >/dev/null 2>&1" % u.replace("'", ""))
-            return "已用火狐打开 %s" % u
+            for opener in (["firefox", u], ["xdg-open", u]):
+                try:
+                    subprocess.Popen(opener, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return "已用 %s 打开 %s" % (opener[0], u)
+                except FileNotFoundError:
+                    continue
+                except Exception as e:
+                    return "打开失败：%s" % e
+            return "打开失败：系统里没有可用的浏览器（firefox / xdg-open 都缺）"
         if name == "web_fetch":
             u = str(args.get("url", ""))
+            if not u.startswith(("http://", "https://")):
+                return "web_fetch 只允许 http/https，不读取本地文件或其他协议"
             req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
             raw, _ = L.open_url(req, timeout=20)
             html = raw.decode("utf-8", "ignore")
@@ -1184,12 +1256,15 @@ class App(Gtk.Window):
             return self.web_search(str(args.get("query", "")))
         if name == "open_settings":
             pg = str(args.get("page", "system")).strip() or "system"
-            L.spawn("avery-settings --page " + pg)
-            return "已打开设置：%s" % pg
+            allowed = set("wlan bt network link desktop display sound notify system apps tools health access storage power touchpad bio privacy user ai".split())
+            if pg not in allowed:
+                return "未知设置页：%s" % pg
+            subprocess.Popen(["avery-settings", "--page", pg])
+            return "已请求打开设置：%s" % pg
         if name == "organize_folder":
             p = os.path.expanduser(str(args.get("path", "~")))
-            L.spawn("avery-organize --path '%s'" % p.replace("'", ""))
-            return "已打开整理窗口，你确认后才会移动文件"
+            subprocess.Popen(["avery-organize", "--path", p])
+            return "已请求打开整理窗口，你确认后才会移动文件"
         return "未知工具 %s" % name
 
     def web_search(self, q):

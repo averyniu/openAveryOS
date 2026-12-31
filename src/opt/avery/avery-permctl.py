@@ -5,14 +5,15 @@
 #
 """avery-permctl —— openAveryOS 7 应用权限中心
 
-任何应用（含 AI 生成的软件、第三方开源软件）访问摄像头 / 麦克风 / 位置 /
-文件 / 网络 / 录屏 时，都必须先经过这里：
+已接入的组件（Avery AI、应用工坊等）通过这里登记摄像头 / 麦克风 / 位置 /
+文件 / 网络 / 录屏权限；这是授权记录与自愿调用接口，不是强制沙箱。
+普通第三方 Linux 程序若不主动调用 permctl，仍受传统 Unix 权限约束。
   ask  → 第一次弹窗问用户，选择结果落盘；已授权则直接放行，已拒绝直接拒绝
   list → 给"设置 → 隐私和安全 → 应用权限"用
   gui  → 独立权限管理器窗口
 选择与拒绝都会写进 ~/.local/share/avery/audit.log。
 """
-import json, os, sys, time, subprocess
+import contextlib, fcntl, json, os, sys, time, subprocess
 
 CFG = os.path.expanduser("~/.config/avery/permissions.json")
 AUDIT = os.path.expanduser("~/.local/share/avery/audit.log")
@@ -27,6 +28,15 @@ PERMS = [
     ("notify", "通知", "向桌面推送通知"),
 ]
 PNAME = {k: n for k, n, _ in PERMS}
+
+
+@contextlib.contextmanager
+def locked():
+    """多进程同时 ask 时用文件锁串行化，避免"后写覆盖前写"把授权记录吃掉。"""
+    os.makedirs(os.path.dirname(CFG), exist_ok=True)
+    with open(CFG + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        yield
 
 
 def load():
@@ -58,13 +68,17 @@ def get(app, perm):
 
 
 def setp(app, perm, val):
-    d = load()
-    d["apps"].setdefault(app, {})[perm] = val
-    save(d)
+    with locked():
+        d = load()
+        d["apps"].setdefault(app, {})[perm] = val
+        save(d)
     audit("[权限] %s → %s = %s" % (app, PNAME.get(perm, perm), val))
 
 
 def ask(app, perm, reason=""):
+    if not app.strip() or perm not in PNAME:
+        audit("[权限] 拒绝无效请求：app=%r perm=%r" % (app, perm))
+        return False
     cur = get(app, perm)
     if cur in ("allow", "always"):
         return True
@@ -77,6 +91,9 @@ def ask(app, perm, reason=""):
                                 stdout=subprocess.DEVNULL).returncode == 0
     rc = 1
     if os.environ.get("AVERY_ASSUME_YES") == "1":
+        # 无人值守安装/脚本才用；必须在审计里留痕，事后能看出来不是用户点的
+        audit("[权限] %s 请求 %s 被 AVERY_ASSUME_YES 自动允许（非用户确认）"
+              % (app, PNAME.get(perm, perm)))
         rc = 0
     elif has_zenity:
         # 去掉"仅本次允许"：zenity 的额外按钮和"取消"退出码分不开，留着是假承诺
@@ -113,7 +130,8 @@ def gui():
     t.set_markup("<span size='x-large' weight='bold'>应用权限</span>")
     t.set_xalign(0)
     outer.pack_start(t, False, False, 0)
-    sub = Gtk.Label(label="软件访问摄像头、麦克风、文件等资源前会先征求你同意；在这里可以统一查看和撤销。")
+    sub = Gtk.Label(label="这里管理已接入 Avery 权限接口的应用。普通第三方程序若不调用该接口，"
+                          "不会被此页面强制拦截，仍受 Linux 用户/文件权限约束。")
     sub.set_xalign(0)
     outer.pack_start(sub, False, False, 0)
 
@@ -153,11 +171,40 @@ def gui():
     b1 = Gtk.Button(label="刷新")
     b1.connect("clicked", lambda *_: rebuild())
     bar.pack_start(b1, False, False, 0)
+    def view_audit():
+        try:
+            text = open(AUDIT, encoding="utf-8", errors="replace").read()[-200000:]
+        except Exception as e:
+            text = "读不到审计日志：%s" % e
+        dlg = Gtk.Dialog(title="权限审计日志", transient_for=win, modal=True)
+        dlg.add_buttons("关闭", Gtk.ResponseType.CLOSE)
+        dlg.set_default_size(760, 500)
+        sw2 = Gtk.ScrolledWindow(); sw2.set_vexpand(True)
+        tv = Gtk.TextView(); tv.set_editable(False); tv.set_monospace(True)
+        tv.get_buffer().set_text(text or "暂无记录")
+        sw2.add(tv); dlg.get_content_area().pack_start(sw2, True, True, 0)
+        dlg.show_all(); dlg.run(); dlg.destroy()
+
     b2 = Gtk.Button(label="查看审计日志")
-    b2.connect("clicked", lambda *_: subprocess.Popen(["mousepad", AUDIT]))
+    b2.connect("clicked", lambda *_: view_audit())
     bar.pack_start(b2, False, False, 0)
+    def reset_all():
+        dlg = Gtk.MessageDialog(transient_for=win, modal=True,
+                                message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.OK_CANCEL,
+                                text="重置全部授权记录？")
+        dlg.format_secondary_text("已接入的组件下次使用时都会重新询问你；历史审计日志保留。")
+        ok = dlg.run() == Gtk.ResponseType.OK
+        dlg.destroy()
+        if not ok:
+            return
+        with locked():
+            save({"apps": {}})
+        audit("[权限] 全部授权记录已重置")
+        rebuild()
+
     b3 = Gtk.Button(label="全部重置")
-    b3.connect("clicked", lambda *_: (save({"apps": {}}), rebuild()))
+    b3.connect("clicked", lambda *_: reset_all())
     bar.pack_end(b3, False, False, 0)
 
     rebuild()

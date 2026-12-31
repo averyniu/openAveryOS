@@ -32,12 +32,12 @@ def main():
     win.grab_focus()
 
     def act():
+        # 明确选 pinyin 并打开输入法；不能用 -t 猜当前状态，否则可能把中文切成英文。
+        sh(["fcitx5-remote", "-s", "pinyin"])
         state = sh(["fcitx5-remote"])
         if state != "2":
-            sh(["fcitx5-remote", "-t"])
+            sh(["fcitx5-remote", "-o"])
             state = sh(["fcitx5-remote"])
-            if state == "2":
-                sh(["fcitx5-remote", "-s", "pinyin"])
         win.destroy()
         Gtk.main_quit()
         return False

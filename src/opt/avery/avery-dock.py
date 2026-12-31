@@ -507,6 +507,9 @@ class Dock(Gtk.Window):
                                        self.open_settings, size=27), False, False, 0)
 
         self.visible_now = True
+        # 锁屏/全屏演示时必须真正 withdraw 窗口，不能只把它移到屏幕外：
+        # DOCK + keep_above 在部分 Xfwm4 组合下仍会盖住全屏应用。
+        self.overlay_suppressed = False
         self.hide_timer = 0
         # 默认常显（用户要求：胶囊始终在屏幕正下方、居中对称）；需要自动隐藏可在 dock.json 里设 autohide=true
         self.autohide = bool(L.load_json("dock.json", {}).get("autohide", False))
@@ -531,7 +534,8 @@ class Dock(Gtk.Window):
             GLib.timeout_add(_ms, self._kick)
         GLib.idle_add(self.bootstrap)
         GLib.timeout_add_seconds(2, self.tick)
-        GLib.timeout_add(110, self.pointer_watch)
+        # 只有一个指针/全屏监视器；重复定时器会互相覆盖隐藏状态。
+        GLib.timeout_add(250, self.pointer_watch)
         GLib.timeout_add_seconds(3, self.refresh_windows)
         self.get_screen().connect("size-changed", lambda *a: GLib.timeout_add(300, self.place))
 
@@ -676,7 +680,7 @@ class Dock(Gtk.Window):
             (t("settings"), self.open_settings),
             (t("search"), self.open_search),
             (None, None),
-            (t("lock"), lambda: L.spawn("xflock4")),
+            (t("lock"), lambda: L.spawn("avery-lockscreen")),
             (t("logout"), lambda: L.spawn("xfce4-session-logout --logout --fast")),
             (t("reboot"), lambda: L.spawn("xfce4-session-logout --reboot --fast")),
             (t("shutdown"), lambda: L.spawn("xfce4-session-logout --halt --fast")),
@@ -830,6 +834,14 @@ class Dock(Gtk.Window):
         return True
 
     def win_class(self, wid):
+        # 全屏监视器 250ms 一拍，每次都 fork xprop 在 2 核虚拟机上白耗 CPU。
+        # 同一个窗口 1 秒内复用结果（窗口关闭/切换后 wid 变了，缓存自然失效）。
+        cache = getattr(self, "_cls_cache", None)
+        if cache is None:
+            cache = self._cls_cache = {}
+        hit = cache.get(wid)
+        if hit and time.time() - hit[0] < 1.0:
+            return hit[1]
         try:
             out = sh("xprop -id %s WM_CLASS 2>/dev/null" % wid)
         except Exception:
@@ -838,7 +850,11 @@ class Dock(Gtk.Window):
             return ""
         v = out.split("=", 1)[1]
         parts = [x.strip().strip('"') for x in v.split(",") if x.strip()]
-        return parts[-1].lower() if parts else ""
+        res = parts[-1].lower() if parts else ""
+        self._cls_cache[wid] = (time.time(), res)
+        if len(self._cls_cache) > 64:
+            self._cls_cache.clear()
+        return res
 
     def set_win_icon(self, btn, wid):
         """胶囊里的窗口按钮显示应用图标，不显示窗口标题文字。"""
@@ -1054,9 +1070,36 @@ class Dock(Gtk.Window):
             return True
         return False
 
-    def place(self):
+    def _monitor_geo(self):
+        """胶囊所在显示器的几何区域。多屏时按"当前指针所在屏"算，
+        旧版用 screen 总宽居中，双屏会把胶囊放在两屏缝隙上（v107 修）。"""
+        try:
+            disp = Gdk.Display.get_default()
+            px, py = 1, 1
+            try:
+                p = self._ptr()
+                if p:
+                    px, py = p[0], p[1]
+            except Exception:
+                pass
+            mon = None
+            try:
+                mon = disp.get_monitor_at_point(px, py)
+            except Exception:
+                mon = None
+            if mon is None:
+                mon = disp.get_primary_monitor()
+            g = mon.get_geometry()
+            if g.width > 1 and g.height > 1:
+                return g.x, g.y, g.width, g.height
+        except Exception:
+            pass
         scr = self.get_screen()
-        W, H = scr.get_width(), scr.get_height()
+        return 0, 0, scr.get_width(), scr.get_height()
+
+    def place(self):
+        if self.overlay_suppressed:
+            return False
         self.update_ai_btn()
         req = self.get_preferred_size()[1]
         w, h = max(req.width, 240), max(req.height, 60)
@@ -1071,14 +1114,13 @@ class Dock(Gtk.Window):
         return False
 
     def _center(self):
-        scr = self.get_screen()
-        W, H = scr.get_width(), scr.get_height()
+        mx, my, W, H = self._monitor_geo()
         alloc = self.get_allocation()
         w, h = alloc.width, alloc.height
         if w <= 1 or h <= 1:
             return False
-        x = max(0, (W - w) // 2)
-        y = (H - h - 10) if self.visible_now else (H + 8)
+        x = mx + max(0, (W - w) // 2)
+        y = (my + H - h - 10) if self.visible_now else (my + H + 8)
         self.move(x, y)
         GLib.idle_add(self._apply_shape)
         return False
@@ -1115,6 +1157,8 @@ class Dock(Gtk.Window):
         return False
 
     def _ensure_pos(self):
+        if self.overlay_suppressed:
+            return True
         try:
             W, H = self.get_screen().get_width(), self.get_screen().get_height()
             req = self.get_preferred_size()[1]
@@ -1144,7 +1188,6 @@ class Dock(Gtk.Window):
         self.place()
         GLib.timeout_add(1500, self._ensure_pos)
         GLib.timeout_add_seconds(3, self._ensure_pos)
-        GLib.timeout_add_seconds(1, self.pointer_watch)
         GLib.timeout_add(800, self.place)
         GLib.timeout_add(2500, self.refresh_windows)
         GLib.timeout_add(400, self.check_cmd)
@@ -1170,37 +1213,64 @@ class Dock(Gtk.Window):
             return None
 
     def _fs_state(self):
-        """当前活动窗口是否全屏（全屏看视频/演示时胶囊要自动让位）"""
+        """活动窗口是否全屏（或是否是系统锁屏）；读不到窗口状态时必须当作不是，
+        不能因为一次读取失败就永久隐藏胶囊。"""
+        c = getattr(self, "_fs_cache", None)
+        if c and time.time() - c[0] < 0.2:
+            return c[1]
+        v = self._fs_state_uncached()
+        self._fs_cache = (time.time(), v)
+        return v
+
+    def _fs_state_uncached(self):
         try:
-            act = subprocess.run("xprop -root _NET_ACTIVE_WINDOW",
-                                 shell=True, capture_output=True, text=True).stdout
+            act = subprocess.run(["xprop", "-root", "_NET_ACTIVE_WINDOW"],
+                                 capture_output=True, text=True, timeout=0.5).stdout
             wid = act.strip().split()[-1]
             if not wid.startswith("0x") or wid == "0x0":
                 return False
-            st = subprocess.run("xprop -id %s _NET_WM_STATE" % wid,
-                                shell=True, capture_output=True, text=True).stdout
-            return "_NET_WM_STATE_FULLSCREEN" in st
+            # 系统锁屏（light-locker / xscreensaver / xfce4-screensaver）必须盖住胶囊，
+            # 不能只看它是不是 fullscreen：不同版本对 _NET_WM_STATE 的写法不一样。
+            cls = self.win_class(wid)
+            if any(k in cls for k in ("light-locker", "xscreensaver", "xfce4-screensaver",
+                                      "gnome-screensaver", "i3lock")):
+                return True
+            st = subprocess.run(["xprop", "-id", wid, "_NET_WM_STATE"],
+                                capture_output=True, text=True, timeout=0.5).stdout
+            if "_NET_WM_STATE_FULLSCREEN" not in st:
+                return False
+            # 自研桌面层本身也是 fullscreen；它不是演示窗口，不能因此永久藏胶囊。
+            typ = subprocess.run(["xprop", "-id", wid, "_NET_WM_WINDOW_TYPE"],
+                                 capture_output=True, text=True, timeout=0.5).stdout
+            return "_NET_WM_WINDOW_TYPE_DESKTOP" not in typ and \
+                   "_NET_WM_WINDOW_TYPE_DOCK" not in typ
         except Exception:
             return False
 
-    def pointer_watch(self):
-        # 锁屏时不打扰：/tmp/avery.lock 存在就藏起来
-        if os.path.exists("/tmp/avery.lock"):
-            if self.visible_now:
-                self.visible_now = False
-                self.place()
-            return True
-        # 全屏优先：全屏时一律隐藏，退出全屏自动回来
-        self._fs_tick = getattr(self, "_fs_tick", 0) + 1
-        if self._fs_tick % 6 == 1:
-            fs = self._fs_state()
+    def _set_overlay_suppressed(self, suppressed):
+        """锁屏/全屏时彻底隐藏，普通最大化则保持浮动置顶。"""
+        suppressed = bool(suppressed)
+        if suppressed == self.overlay_suppressed:
+            return
+        self.overlay_suppressed = suppressed
+        self.cancel_thumb_hide()
+        self._close_more()
+        if self.thumb is not None:
+            self.thumb.hide()
+        if suppressed:
+            self.visible_now = False
+            self.hide()       # 真正撤出屏幕；不是 move 到 H+8
         else:
-            fs = getattr(self, "_fs", False)
+            self.visible_now = not getattr(self, "autohide", False) or self.always
+            self.show()
+            self.place()
+
+    def pointer_watch(self):
+        locked = os.path.exists("/tmp/avery.lock")
+        fs = False if locked else self._fs_state()
         self._fs = fs
-        if fs:
-            if self.visible_now:
-                self.visible_now = False
-                self.place()
+        self._set_overlay_suppressed(locked or fs)
+        if locked or fs:
             return True
         if not getattr(self, "autohide", False):
             if not self.visible_now:
@@ -1216,9 +1286,10 @@ class Dock(Gtk.Window):
                 self.visible_now = True
                 self.place()
             return True
-        near = py >= H - 6
         wx, wy = self.get_position()
         ww, wh = self.get_size()
+        # 已展开时看"是否贴着胶囊上沿"，隐藏时看"是否到底边"；双屏下都不会误判
+        near = (py >= wy - 6) if self.visible_now else (py >= H - 6)
         over = (wx <= px <= wx + ww) and (wy - 2 <= py <= wy + wh + 2)
         if near and not self.visible_now:
             self.visible_now = True

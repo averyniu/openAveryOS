@@ -131,7 +131,19 @@ class Win(Gtk.Window):
             return []
 
     def analyze(self, *a):
-        self.path = os.path.abspath(os.path.expanduser(self.e_path.get_text().strip() or "~"))
+        raw = self.e_path.get_text().strip() or "~"
+        p = os.path.abspath(os.path.expanduser(raw))
+        if not os.path.isdir(p):
+            self.store.clear(); self.plan = []
+            self.btn_apply.set_sensitive(False)
+            self.status.set_text("这个路径不是一个可读目录：%s" % p)
+            return
+        if not os.access(p, os.R_OK | os.W_OK):
+            self.store.clear(); self.plan = []
+            self.btn_apply.set_sensitive(False)
+            self.status.set_text("没有读写权限：%s（整理需要能创建子目录并移动文件）" % p)
+            return
+        self.path = p
         files = self.files()
         self.store.clear()
         self.plan = []
@@ -163,6 +175,17 @@ class Win(Gtk.Window):
 
     def fill(self):
         self.store.clear()
+        clean = []
+        for p in self.plan:
+            d = str(p.get("dir", "")).strip()
+            f = str(p.get("file", "")).strip()
+            # 子目录只能是本目录下的一层名字：挡住 ../、/etc、带分隔符的返回值
+            if not d or "/" in d or "\\" in d or d in (".", "..") or d.startswith("."):
+                continue
+            if not f or "/" in f or f in (".", ".."):
+                continue
+            clean.append({"file": f, "dir": d, "why": p.get("why", ""), "_checked": True})
+        self.plan = clean
         for p in self.plan:
             self.store.append([True, p["file"], p["dir"], p.get("why", "")])
         self.btn_apply.set_sensitive(bool(self.plan))
@@ -170,16 +193,29 @@ class Win(Gtk.Window):
     def apply(self, *a):
         moves = []
         skipped = []
+        renamed = []
+        missing = []
         for row in self.store:
             if row[0]:
                 src = os.path.join(self.path, row[1])
                 dst_dir = os.path.join(self.path, row[2])
                 dst = os.path.join(dst_dir, row[1])
-                if os.path.exists(src) and not os.path.exists(dst):
-                    moves.append((src, dst_dir, dst))
-                elif os.path.exists(src) and os.path.exists(dst):
-                    # 目标同名文件已存在：旧版静默跳过，用户以为全整理完了（v106 修）
-                    skipped.append(row[1])
+                if not os.path.exists(src):
+                    missing.append(row[1])
+                    continue
+                if os.path.exists(dst):
+                    # 目标同名：改成“名字-2.ext”并入，既不覆盖也不丢下（v107 修）
+                    stems = os.path.splitext(row[1])
+                    for i in range(2, 1000):
+                        cand = os.path.join(dst_dir, "%s-%d%s" % (stems[0], i, stems[1]))
+                        if not os.path.exists(cand):
+                            dst = cand
+                            renamed.append(row[1])
+                            break
+                    else:
+                        skipped.append(row[1])
+                        continue
+                moves.append((src, dst_dir, dst))
         if not moves:
             self.status.set_text("没有需要移动的文件。")
             return
@@ -191,6 +227,9 @@ class Win(Gtk.Window):
                 done.append([src, dst])
             except Exception as e:
                 self.status.set_text("移动失败：%s" % e)
+        if not done:
+            self.status.set_text("没有文件被移动；请检查目录权限或文件是否已被移走。")
+            return
         log = os.path.expanduser("~/.local/share/avery/organize-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, "w", encoding="utf-8") as f:
@@ -198,9 +237,12 @@ class Win(Gtk.Window):
         self.last_log = log
         L.audit("organize", "%s → %d 个文件" % (self.path, len(done)))
         tip = "已整理 %d 个文件。" % len(done)
+        if renamed:
+            tip += "其中 %d 个因目标同名已自动加编号（如 -2）并入。" % len(renamed)
         if skipped:
-            tip += "有 %d 个同名文件已在目标目录，未覆盖也未移动（%s）。" % (
-                len(skipped), skipped[0])
+            tip += "有 %d 个同名文件连编号都满了，未移动（%s）。" % (len(skipped), skipped[0])
+        if missing:
+            tip += "有 %d 个文件在分析后已不存在（%s）。" % (len(missing), missing[0])
         self.status.set_text(tip + "记录：%s" % log)
         self.analyze()
 
@@ -217,11 +259,24 @@ class Win(Gtk.Window):
             with open(log, encoding="utf-8") as f:
                 done = json.load(f)
             n = 0
+            bad = []
             for src, dst in done:
-                if os.path.exists(dst) and not os.path.exists(src):
+                if not os.path.exists(dst):
+                    bad.append(os.path.basename(dst) + "（已被移走）")
+                    continue
+                if os.path.exists(src):
+                    bad.append(os.path.basename(src) + "（原位置已有同名文件）")
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(src), exist_ok=True)
                     shutil.move(dst, src)
                     n += 1
-            self.status.set_text("已撤销 %d 个文件的移动。" % n)
+                except Exception as e:
+                    bad.append(os.path.basename(dst) + "（%s）" % str(e)[:40])
+            tip = "已撤销 %d 个文件的移动。" % n
+            if bad:
+                tip += "未撤销 %d 个：%s" % (len(bad), "；".join(bad[:3]))
+            self.status.set_text(tip)
             L.audit("organize-undo", "%d 个文件" % n)
             self.analyze()
         except Exception as e:

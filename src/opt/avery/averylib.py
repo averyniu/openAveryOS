@@ -251,7 +251,8 @@ AI_DEFAULTS = {
     "temperature": 0.4, "max_tokens": 1200, "timeout": 90,
     "org": "", "headers": "",
     "web_default": False, "think_default": False,
-    "allow_shell": False,   # 用户拍板：默认关闭，需在设置里显式开启 "allow_browser": True, "allow_typing": True,
+    "allow_shell": False,   # 用户拍板：默认关闭，需在设置里显式开启
+    "allow_browser": True, "allow_typing": True,
     "allow_mouse": True, "auto_approve": False, "stream": True,
     "permission": "smart", "max_rounds": 10,
 }
@@ -282,10 +283,9 @@ def _ctx(verify=True):
     return _SSL_CTX[verify]
 
 def open_url(req, timeout=30):
-    """先按正常证书校验请求；若因自签/代理证书失败，自动降级重试一次。
+    """正常校验 TLS。只有用户显式设置 AVERY_ALLOW_INSECURE_TLS=1 才允许降级。
 
-    返回 (bytes, 说明)。说明为 'ssl-relaxed' 时表示走了不校验证书的回退，
-    调用方可以据此提示用户（例如企业代理环境）。
+    不能在证书校验失败后自动带 Authorization 重试：这会把 API Key 交给中间人。
     """
     import urllib.request, urllib.error, ssl
     try:
@@ -293,7 +293,8 @@ def open_url(req, timeout=30):
             return r.read(), ""
     except urllib.error.URLError as e:
         reason = getattr(e, "reason", e)
-        if isinstance(reason, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(reason):
+        cert_error = isinstance(reason, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(reason)
+        if cert_error and os.environ.get("AVERY_ALLOW_INSECURE_TLS") == "1":
             with urllib.request.urlopen(req, timeout=timeout, context=_ctx(False)) as r:
                 return r.read(), "ssl-relaxed"
         raise

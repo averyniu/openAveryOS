@@ -33,7 +33,7 @@ def load():
 def save(items):
     try:
         os.makedirs(os.path.dirname(DATA), exist_ok=True)
-        tmp = DATA + ".tmp"
+        tmp = DATA + ".%d.tmp" % os.getpid()
         with open(tmp, "w") as f:
             json.dump(items[:MAX], f, ensure_ascii=False, indent=1)
         os.replace(tmp, DATA)
@@ -75,9 +75,15 @@ class Clipd:
             if text == self.last:
                 return
             self.last = text
-            self.items.insert(0, {"t": text, "ts": int(time.time())})
-            self.items = self.items[:MAX]
-            save(self.items)
+            import fcntl
+            os.makedirs(os.path.dirname(DATA), exist_ok=True)
+            with open(DATA + ".lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                # 不用启动时的旧 self.items 覆盖面板/清空操作。
+                disk = [it for it in load() if it.get("t") != text]
+                disk.insert(0, {"t": text, "ts": int(time.time())})
+                self.items = disk[:MAX]
+                save(self.items)
         except Exception:
             pass
 

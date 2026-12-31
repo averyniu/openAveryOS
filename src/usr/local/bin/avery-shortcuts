@@ -29,6 +29,9 @@ setk() {  # $1=按键组合  $2=命令  $3=说明
 }
 
 setk "<Super>a"          "avery-ai"                                             # Avery AI 助手
+setk "<Super>"           "avery-launcher --toggle"                             # 启动器
+setk "<Super>d"          "avery-launcher --toggle"                             # 启动器（备用）
+setk "<Super>space"      "avery-launcher --toggle"                             # 启动器（备用）
 setk "<Super>s"          "avery-launcher --search"                             # 搜索框
 setk "<Super>w"          "avery-whiteboard"                                    # 白板
 setk "<Super>b"          "avery-toolbox"                                       # 本地工具箱
@@ -41,20 +44,26 @@ setk "<Control><Alt>t"   "exo-open --launch TerminalEmulator"                  #
 setk "<Control><Alt>w"   "avery-whiteboard"                                    # 白板
 setk "<Control><Alt>a"   "avery-ai"                                            # Avery AI
 setk "<Control><Alt>s"   "avery-launcher --search"                             # 搜索
-setk "<Control><Alt>c"   "avery-control-center"                                # 控制中心（开关/录屏/截屏/计算器）
-setk "<Control><Alt>q"     "avery-quickmenu"                                  # 快捷菜单（消息/输入法/音量/电池/任务中心）
+setk "<Control><Alt>c"   "avery-control-center --toggle"                        # 控制中心（开关/录屏/截屏/计算器）
+setk "<Control><Alt>q"     "avery-quickmenu --toggle"                           # 快捷菜单（消息/输入法/音量/电池/任务中心）
 setk "<Control><Alt>comma" "avery-settings"                                    # 系统设置（备用键）
 setk "<Super>l"          "avery-lockscreen"
-setk "<Control><Shift>Escape" "xfce4-taskmanager"   # 任务管理器                                             # 锁屏
-setk "<Super>d"          "xfce4-popup-whiskermenu"                             # 全部应用
+setk "<Control><Shift>Escape" "avery-taskmgr"       # 任务管理器（带缺失兜底）
+setk "<Super>d"          "avery-launcher --toggle"                             # 全部应用
 setk "<Super>q"          "avery-shortcuts --help"                              # 快捷键速查
 setk "<Shift><Super>s"   "xfce4-screenshooter -r -c"                           # 区域截图
 setk "<Super>Print"      "xfce4-screenshooter"                                 # 截图
 setk "<Control><Alt>Delete" "xfce4-session-logout"                             # 注销菜单
+setk "<Control><Alt>Left"  "avery-ws prev"
+setk "<Control><Alt>Right" "avery-ws next"
+setk "<Control><Alt>1"     "avery-ws 1"
+setk "<Control><Alt>2"     "avery-ws 2"
+setk "<Control><Alt>3"     "avery-ws 3"
+setk "<Control><Alt>4"     "avery-ws 4"
 
-# 让守护重新加载键位（不重启会话）
-xfsettingsd --replace >/dev/null 2>&1 || true
-pgrep -x xfsettingsd >/dev/null 2>&1 || (setsid xfsettingsd --replace >/dev/null 2>&1 &)
+# xfconf 的修改会由 xfsettingsd 自动接收；不能在这里前台执行
+# xfsettingsd --replace——它是常驻进程，会把 shortcuts/OOBE 一起卡住。
+pgrep -x xfsettingsd >/dev/null 2>&1 || (setsid xfsettingsd >/dev/null 2>&1 &)
 
 if [ "$1" = "--help" ]; then
   command -v zenity >/dev/null 2>&1 && zenity --info --width=460 --title="Avery OS 快捷键" \

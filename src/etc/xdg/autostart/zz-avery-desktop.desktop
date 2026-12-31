@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Avery 桌面
-Comment=桌面图标与壁纸
-Exec=sh -c "pgrep -x xfdesktop >/dev/null || xfdesktop"
+Comment=Avery 自研桌面图标与壁纸（不再拉起会冲突的 xfdesktop）
+Exec=sh -c "pgrep -f '[a]very-desktop-icons.py' >/dev/null || avery-desktop-icons"
 OnlyShowIn=XFCE;
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

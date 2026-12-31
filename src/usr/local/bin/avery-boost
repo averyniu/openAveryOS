@@ -36,19 +36,29 @@ apply_sysctl() {
   add net.ipv4.tcp_fastopen 3
   # 先记原始值：revert 时按原值还原，而不是硬编码 60/100 覆盖别人的设置（v106 修）
   ORIG=/var/lib/avery/boost-orig.conf
-  : > "$ORIG" 2>/dev/null || true
-  printf "%b" "$keep" | awk -F' = ' '{print $1}' | while read -r k; do
-    f="/proc/sys/$(echo "$k" | tr '.' '/')"
-    [ -r "$f" ] && echo "$k=$(cat "$f")" >> "$ORIG"
-  done
+  mkdir -p /var/lib/avery
+  # 只在第一次启用时记原始值；切换 fast→max 不能把 fast 的值当“系统原值”。
+  if [ ! -s "$ORIG" ]; then
+    printf "%b" "$keep" | awk -F' = ' '{print $1}' | while read -r k; do
+      f="/proc/sys/$(echo "$k" | tr '.' '/')"
+      [ -r "$f" ] && echo "$k=$(cat "$f")" >> "$ORIG"
+    done
+  fi
   { echo "# Avery OS 加速引擎 疾风 Gale —— 由 avery-boost 生成，可删"; printf "%b" "$keep"; } > "$SYS"
-  sysctl -p "$SYS" >/dev/null 2>&1
+  if ! sysctl -p "$SYS" >/dev/null 2>&1; then
+    echo "✗ 内核参数应用失败：$SYS" >&2
+    exit 1
+  fi
   # 磁盘调度：SSD/NVMe 用 none，机械盘用 mq-deadline
   for q in /sys/block/sd*/queue/scheduler /sys/block/nvme*/queue/scheduler /sys/block/vd*/queue/scheduler; do
     [ -w "$q" ] || continue
-    grep -q '^\[' <<<"$(cat "$q")" && true
-    if grep -q none "$q" 2>/dev/null; then echo none > "$q" 2>/dev/null || true
-    elif grep -q mq-deadline "$q" 2>/dev/null; then echo mq-deadline > "$q" 2>/dev/null || true; fi
+    if [ "$(cat "${q%/scheduler}/rotational" 2>/dev/null)" = 1 ]; then
+      grep -q mq-deadline "$q" 2>/dev/null && echo mq-deadline > "$q" 2>/dev/null || true
+    elif grep -q none "$q" 2>/dev/null; then
+      echo none > "$q" 2>/dev/null || true
+    elif grep -q mq-deadline "$q" 2>/dev/null; then
+      echo mq-deadline > "$q" 2>/dev/null || true
+    fi
   done
   mkdir -p /etc/udev/rules.d
   cat > /etc/udev/rules.d/60-avery-iosched.rules <<'RULE'

@@ -11,6 +11,8 @@ from gi.repository import Gtk, GdkPixbuf
 
 WALL_DIR_IMG = "/usr/share/backgrounds"
 HOME_WALL = os.path.expanduser("~/图片/壁纸")
+CUSTOM = os.path.expanduser("~/.config/avery/custom-wallpaper")
+PROFILE_WALL = os.path.expanduser("~/.config/avery/profile-wallpaper")
 GREETER = "/etc/lightdm/lightdm-gtk-greeter.conf"
 LOCK_COPY = "/usr/share/backgrounds/avery-lockscreen.png"
 
@@ -28,30 +30,40 @@ def run(args, timeout=8):
 
 
 def apply_desktop(path):
-    """返回 (ok, 说明)。旧版每步都不看返回码，失败也照样打 ✓"""
-    r = sh("xfconf-query -c xfce4-desktop -l | grep -o '/backdrop/screen0/monitor[^/]*' | sort -u")
+    """自研桌面层读取用户壁纸副本；xfconf 仅为兼容外部工具，不再重启 xfdesktop。"""
+    if not os.path.isfile(path):
+        return False, "图片不存在：%s" % path
+    try:
+        os.makedirs(os.path.dirname(CUSTOM), exist_ok=True)
+        tmp = CUSTOM + ".tmp"
+        shutil.copy2(path, tmp)
+        os.replace(tmp, CUSTOM)     # 原子替换，桌面轮询到后立即重绘
+    except Exception as e:
+        return False, "保存用户壁纸失败：%s" % e
+
+    # 同时尽力更新 XFCE 配置，供截图工具/外部桌面读取；没有 xfdesktop 不影响自研层。
+    r = sh("xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -o '/backdrop/screen0/monitor[^/]*' | sort -u")
     mons = [m for m in r.stdout.split() if m]
-    if not mons:
-        return False, "找不到显示器条目（xfdesktop 没跑起来？）"
     bad = []
     for m in mons:
         for prop, val in (("%s/image-path" % m, path),
-                          ("%s/image-style" % m, "3"),
+                          ("%s/image-style" % m, "5"),
                           ("%s/image-show" % m, "true")):
             x = run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", val])
             if x.returncode != 0:
                 bad.append(prop)
         for w in range(4):
             for prop, val in (("%s/workspace%d/last-image" % (m, w), path),
-                              ("%s/workspace%d/image-style" % (m, w), "3")):
+                              ("%s/workspace%d/image-style" % (m, w), "5")):
                 x = run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", val])
                 if x.returncode != 0:
                     bad.append(prop)
-    # 让 xfdesktop 真正重画；-x 精确匹配，不会误杀同前缀进程
-    sh("pkill -x xfdesktop; sleep 1; (xfdesktop >/dev/null 2>&1 &)")
+    note = "自研桌面已更新"
+    if mons:
+        note += "；XFCE 兼容配置 %d 个显示器" % len(mons)
     if bad:
-        return False, "有 %d 个属性没写进去（%s）" % (len(bad), bad[0])
-    return True, "已应用到 %d 个显示器" % len(mons)
+        note += "（%d 个旧式 XFCE 属性未写入，不影响自研桌面）" % len(bad)
+    return True, note
 
 
 def apply_lock(path):
@@ -147,17 +159,29 @@ class Win(Gtk.Window):
             self.set_sel(kids[0]._path)
 
     def set_sel(self, p):
-        self.sel = p
+        # 只有能被真正解码的图片才允许设为壁纸（选到 PDF/损坏文件要当场拒绝）
         try:
-            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(p, 820, 400, True)
-            self.prev.set_from_pixbuf(pb)
-        except Exception:
-            pass
-        self.msg.set_text("已选择：" + os.path.basename(p))
+            pb = GdkPixbuf.Pixbuf.new_from_file(p)
+        except Exception as e:
+            self.sel = None
+            self.msg.set_text("✗ 这不是可用的图片：%s" % str(e)[:80])
+            return
+        self.sel = p
+        w, h = pb.get_width(), pb.get_height()
+        self.prev.set_from_pixbuf(pb.scale_simple(
+            min(820, w), max(1, int(min(820, w) * h / max(1, w))), GdkPixbuf.InterpType.BILINEAR))
+        note = ""
+        if w < 1280:
+            note = "（分辨率偏低，全屏会偏糊）"
+        self.msg.set_text("已选择：%s  %dx%d %s" % (os.path.basename(p), w, h, note))
 
     def do_browse(self):
         d = Gtk.FileChooserDialog(title="选择图片", parent=self, action=Gtk.FileChooserAction.OPEN)
         d.add_buttons("取消", Gtk.ResponseType.CANCEL, "选择", Gtk.ResponseType.OK)
+        flt = Gtk.FileFilter(); flt.set_name("图片")
+        for pat in ("*.png", "*.jpg", "*.jpeg", "*.webp"):
+            flt.add_pattern(pat)
+        d.add_filter(flt)
         if d.run() == Gtk.ResponseType.OK:
             self.set_sel(d.get_filename())
         d.destroy()
@@ -176,4 +200,27 @@ class Win(Gtk.Window):
 
 
 if __name__ == "__main__":
+    if "--set" in sys.argv:
+        i = sys.argv.index("--set")
+        if i + 1 >= len(sys.argv):
+            print("用法：avery-wallpaper --set 图片路径", file=sys.stderr)
+            sys.exit(2)
+        ok, msg = apply_desktop(sys.argv[i + 1])
+        print(msg)
+        sys.exit(0 if ok else 1)
+    if "--apply-default" in sys.argv:
+        # OOBE 的无界面调用：旧版忽略参数并打开窗口，导致首启流程一直等。
+        default = os.path.join(WALL_DIR_IMG, "avery-wallpaper.png")
+        try:
+            os.makedirs(os.path.dirname(PROFILE_WALL), exist_ok=True)
+            with open(PROFILE_WALL + ".tmp", "w", encoding="utf-8") as f:
+                f.write(default + "\n")
+            os.replace(PROFILE_WALL + ".tmp", PROFILE_WALL)
+            if os.path.exists(CUSTOM):
+                os.unlink(CUSTOM)
+            print("默认壁纸已应用：" + default)
+            sys.exit(0 if os.path.isfile(default) else 1)
+        except Exception as e:
+            print("默认壁纸应用失败：%s" % e, file=sys.stderr)
+            sys.exit(1)
     w = Win(); w.show_all(); Gtk.main()

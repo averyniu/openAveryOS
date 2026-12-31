@@ -5,8 +5,9 @@
 """Avery 登录与锁屏设置。
 
 规则：
-  · 未设密码 —— 开机自动登录，进桌面后先显示锁屏页，回车或点击即可进入（无人值守也方便）
-  · 已设密码 —— 关闭自动登录，开机必须输入密码；锁屏同样需要密码
+  · 未设密码 —— 开机自动登录，直接进桌面（无人值守也方便）
+  · 已设密码 —— 关闭自动登录，开机必须先过 LightDM/PAM；会话内锁屏走 light-locker
+  · 本程序不再维护"自绘锁屏页"：那种页面挡不住 X 客户端操作，只能算壁纸
 """
 import os
 import subprocess
@@ -58,19 +59,13 @@ def has_password():
 
 
 def set_autologin(on):
-    base = ("[Seat:*]\n"
-            "greeter-session=lightdm-gtk-greeter\n"
-            "user-session=avery\n"
-            "autologin-session=avery\n")
-    if on:
-        body = base + "autologin-user=%s\nautologin-user-timeout=0\n" % USER
-    else:
-        body = base + ("# 已设置密码：关闭自动登录，开机由 lightdm 要求输入密码；\n"
-                       "# 桌面内锁屏仍会再次校验密码\n")
-    tmp = "/tmp/avery-autologin.conf"
-    with open(tmp, "w") as f:
-        f.write(body)
-    sh("sudo -n mkdir -p /etc/lightdm/lightdm.conf.d && sudo -n cp %s %s" % (tmp, CONF))
+    """返回真实成功状态；配置只由 avery-root 的一个入口维护。"""
+    try:
+        r = subprocess.run(["sudo", "-n", "/usr/local/bin/avery-root", "set-autologin",
+                            USER if on else "off"], capture_output=True, timeout=20)
+        return r.returncode == 0
+    except Exception:
+        return False
 
 
 class Win(Gtk.Window):
@@ -95,8 +90,8 @@ class Win(Gtk.Window):
         b2.connect("clicked", self.clear)
         box.pack_start(b2, False, False, 0)
 
-        b3 = Gtk.Button(label="立即锁屏")
-        b3.connect("clicked", lambda *_: sh("avery-lockscreen &"))
+        b3 = Gtk.Button(label="立即锁屏（light-locker）")
+        b3.connect("clicked", self.do_lock)
         box.pack_start(b3, False, False, 0)
 
         self.msg = Gtk.Label(label="")
@@ -107,9 +102,30 @@ class Win(Gtk.Window):
 
     def refresh(self):
         if has_password():
-            self.state.set_text("当前状态：已设置密码。\n开机进入登录页，必须输入密码；锁屏后同样需要密码。")
+            self.state.set_text("当前状态：已设置密码。\n"
+                                "开机进入登录页，必须输入密码；Super+L 或「立即锁屏」由 "
+                                "light-locker 接管，同样需要密码。")
         else:
-            self.state.set_text("当前状态：没有密码。\n开机自动登录，进桌面后先出现锁屏页，按回车或点击即可进入。")
+            self.state.set_text("当前状态：没有密码。\n"
+                                "开机自动登录并直接进入桌面。未设密码时锁屏没有意义，"
+                                "锁屏按钮会提示先设置密码。")
+
+    def do_lock(self, *_a):
+        """锁屏必须回真实结果：没设密码、没有 locker 时不能显示"已锁定"。"""
+        if not has_password():
+            self.msg.set_text("还没有设置密码，锁屏没有意义；请先设置密码。")
+            return
+        try:
+            r = subprocess.run(["avery-lockscreen"], capture_output=True, text=True, timeout=15)
+        except Exception as e:
+            self.msg.set_text("锁屏失败：%s" % e)
+            return
+        if r.returncode == 0:
+            self.msg.set_text("已锁定；输入密码后返回桌面。")
+        elif r.returncode == 1:
+            self.msg.set_text("系统里没有可用的锁屏服务（light-locker / xflock4），未锁定。")
+        else:
+            self.msg.set_text("已请求锁屏，但未检测到锁屏窗口；请检查 light-locker。")
 
     def change(self, *_a):
         d = Gtk.Dialog(title="设置密码", transient_for=self, flags=0)
@@ -130,8 +146,10 @@ class Win(Gtk.Window):
                 r = chpasswd(USER, p1)
                 if r.returncode == 0:
                     sh("sudo -n /usr/local/bin/avery-root pass-set on")
-                    set_autologin(False)
-                    self.msg.set_text("已设置密码，并关闭了自动登录。下次开机需要输入密码。")
+                    if set_autologin(False):
+                        self.msg.set_text("已设置密码，并关闭了自动登录。下次开机需要输入密码。")
+                    else:
+                        self.msg.set_text("密码已设置，但自动登录配置写入失败；请检查 sudo 权限。")
                 else:
                     self.msg.set_text("设置失败：" + (r.stderr or "")[:160])
         d.destroy()
@@ -154,8 +172,10 @@ class Win(Gtk.Window):
         r = sh("sudo -n passwd -d %s" % USER)
         if r.returncode == 0:
             sh("sudo -n /usr/local/bin/avery-root pass-set off")
-            set_autologin(True)
-            self.msg.set_text("已清除密码，恢复开机直接进入。")
+            if set_autologin(True):
+                self.msg.set_text("已清除密码，恢复开机直接进入。")
+            else:
+                self.msg.set_text("密码已清除，但自动登录配置写入失败；请检查 sudo 权限。")
         else:
             self.msg.set_text("清除失败：" + (r.stderr or "")[:160])
         self.refresh()

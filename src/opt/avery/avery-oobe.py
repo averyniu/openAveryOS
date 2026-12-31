@@ -15,26 +15,38 @@ import os, subprocess, sys, threading, time
 MARK = os.path.expanduser("~/.config/avery/.oobe-done")
 HOME = os.path.expanduser("~")
 
+
+def checked_run(args, **kw):
+    """OOBE 的每一步都以真实退出码判定，不把失败画成 ✓。"""
+    kw.setdefault("stdout", subprocess.DEVNULL)
+    kw.setdefault("stderr", subprocess.DEVNULL)
+    return subprocess.run(args, check=True, **kw)
+
+
 STEPS = [
     ("创建个人目录（应用 / 白板 / 截图）", lambda: [
         os.makedirs(os.path.join(HOME, d), exist_ok=True)
         for d in ("应用", "白板", "图片/截图", "文档/Avery")]),
-    ("初始化应用权限库", lambda: subprocess.run(
+    ("初始化应用权限库", lambda: checked_run(
         ["bash", "-c", "mkdir -p ~/.config/avery ~/.local/share/avery; "
                        "[ -f ~/.config/avery/permissions.json ] || echo '{\"apps\": {}}' > ~/.config/avery/permissions.json"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
-    ("应用桌面壁纸与锁屏壁纸", lambda: subprocess.run(
+    ("应用桌面壁纸与锁屏壁纸", lambda: checked_run(
         ["avery-wallpaper", "--apply-default"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
-    ("建立字体缓存（首屏文字更快出）", lambda: subprocess.run(
+    ("建立字体缓存（首屏文字更快出）", lambda: checked_run(
         ["fc-cache", "-f"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
-    ("建立桌面应用索引（搜索秒出）", lambda: subprocess.run(
+    ("建立桌面应用索引（搜索秒出）", lambda: checked_run(
         ["avery-index"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)),
-    ("导入中文行业词库（输入法更准）", lambda: subprocess.run(
+    ("导入中文行业词库（输入法更准）", lambda: checked_run(
         ["avery-ime", "--import-industry"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
-    ("开启内存自动回收与压缩内存", lambda: subprocess.run(
-        ["bash", "-c", "sudo -n systemctl start avery-memguard.service avery-zram.service 2>/dev/null || true"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
-    ("注册全局快捷键", lambda: subprocess.run(
+    # 走 avery-zram 自己的提权入口（sudo -n 只放行这一条命令），
+    # 不再 generic 地 systemctl start 两个服务：后者通常没有免密规则，会让首启永远卡在失败。
+    ("开启内存自动回收与压缩内存", lambda: (
+        checked_run(["/usr/local/bin/avery-zram", "on", "2048"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+        checked_run(["sudo", "-n", "systemctl", "try-restart", "avery-memguard.service"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))),
+    ("注册全局快捷键", lambda: checked_run(
         ["avery-shortcuts"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
 ]
 
@@ -92,7 +104,8 @@ def gui():
         body.pack_start(r, False, False, 0)
         rows.append((mark, lb))
 
-    self_state = {"done": False}
+    self_state = {"done": False, "running": False}
+    failures = []
 
     pbar = Gtk.ProgressBar()
     pbar.set_show_text(True)
@@ -100,27 +113,38 @@ def gui():
     body.pack_end(pbar, False, False, 6)
 
     def run():
+        self_state["running"] = True
+        failures[:] = []
         for i, (name, fn) in enumerate(STEPS):
-            GLib.idle_add(lambda i=i: (rows[i][0].set_text("◔"), rows[i][1].set_markup(
+            GLib.idle_add(lambda i=i, name=name: (rows[i][0].set_text("◔"), rows[i][1].set_markup(
                 "<b>%s</b>" % name)))
             try:
                 fn()
                 ok = True
-            except Exception:
+            except Exception as e:
                 ok = False
-            GLib.idle_add(lambda i=i, ok=ok: (rows[i][0].set_text("✓" if ok else "!"),
+                failures.append("%s：%s" % (name, e))
+            GLib.idle_add(lambda i=i, ok=ok: (rows[i][0].set_text("✓" if ok else "✗"),
                                               rows[i][1].set_text(STEPS[i][0]),
                                               pbar.set_fraction((i + 1) / float(len(STEPS))),
                                               pbar.set_text("%d%%" % int((i + 1) * 100 / len(STEPS)))))
-        os.makedirs(os.path.dirname(MARK), exist_ok=True)
-        open(MARK, "w").write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
-        GLib.idle_add(finish)
+        # 有失败项就不能写 done；下次启动或点“重试”会继续补做。
+        if not failures:
+            os.makedirs(os.path.dirname(MARK), exist_ok=True)
+            open(MARK, "w").write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+        GLib.idle_add(finish, not failures)
 
-    def finish():
-        pbar.set_text("完成，开始使用吧")
-        btn_start.set_label("开始使用")
+    def finish(success=True):
+        self_state["running"] = False
+        if success:
+            pbar.set_text("完成，开始使用吧")
+            btn_start.set_label("开始使用")
+            self_state["done"] = True
+        else:
+            pbar.set_text("%d 项失败，点“重试”补做；下次启动也会继续尝试" % len(failures))
+            btn_start.set_label("重试")
+            self_state["done"] = False
         btn_start.set_sensitive(True)
-        self_state["done"] = True
 
     tip = Gtk.Label()
     tip.set_markup("<small>提示：胶囊左端九宫格＝启动器　Super+A＝Avery AI　Super+W＝白板　"
@@ -151,6 +175,8 @@ def gui():
     bar.pack_end(btn_start, False, False, 0)
 
     def on_start(*_):
+        if self_state["running"]:
+            return
         if self_state["done"]:
             win.destroy()
             return
@@ -166,6 +192,18 @@ def gui():
 def main():
     if "--done" in sys.argv:
         print("done" if os.path.exists(MARK) else "pending")
+        return
+    if os.path.exists(MARK) and "--force" not in sys.argv:
+        return
+    # 自定义会话与 XDG autostart 都可能触发；锁保证只出现一份向导。
+    import fcntl
+    lock_dir = "/run/user/%d" % os.getuid()
+    if not os.path.isdir(lock_dir):
+        lock_dir = "/tmp"
+    lock = open(os.path.join(lock_dir, "avery-oobe.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
         return
     gui()
 

@@ -50,6 +50,8 @@ class Whiteboard(Gtk.Window):
         self.paper = "#ffffff"
         self.cur = None
         self.area = None
+        # 不靠 is_fullscreen() 猜状态；以窗管发回的 WINDOW_STATE 为准。
+        self._fullscreen = False
         self.build()
         self.apply_css()
 
@@ -165,6 +167,7 @@ class Whiteboard(Gtk.Window):
         vb.pack_start(self.status, False, False, 0)
 
         self.connect("key-press-event", self.on_key)
+        self.connect("window-state-event", self.on_window_state)
         self.connect("destroy", Gtk.main_quit)
 
     def apply_css(self):
@@ -275,6 +278,7 @@ class Whiteboard(Gtk.Window):
         if ev.button != 1:
             return False
         self.cur = ([(ev.x, ev.y)], self.color, self.width, self.mode)
+        w.grab_focus()          # 点画布后 F11 / Ctrl+Z 一定由白板收到
         w.queue_draw()
         return True
 
@@ -306,8 +310,8 @@ class Whiteboard(Gtk.Window):
         if ctrl and k == Gdk.KEY_y:
             self.redo()
             return True
-        if k == Gdk.KEY_Escape and self.is_fullscreen():
-            self.unfullscreen()
+        if k == Gdk.KEY_Escape and self._fullscreen:
+            self.toggle_full()
             return True
         if k == Gdk.KEY_Page_Down:
             self.flip(1)
@@ -348,12 +352,26 @@ class Whiteboard(Gtk.Window):
         self.page().strokes = []
         self.area.queue_draw()
 
+    def on_window_state(self, _w, ev):
+        """窗管真正完成全屏/还原后更新状态，连续按 F11 不会把状态翻反。"""
+        try:
+            self._fullscreen = bool(ev.new_window_state & Gdk.WindowState.FULLSCREEN)
+        except Exception:
+            pass
+        return False
+
     def toggle_full(self):
-        if self.is_fullscreen():
+        if self._fullscreen:
             self.unfullscreen()
             GLib.timeout_add(300, self._force_redraw)
         else:
-            self.fullscreen()
+            # 优先在窗口所在显示器全屏，双屏时不会错误跑到主屏。
+            try:
+                scr = self.get_screen()
+                mon = scr.get_monitor_at_window(self.get_window())
+                self.fullscreen_on_monitor(scr, mon)
+            except Exception:
+                self.fullscreen()
             # 无合成器的 X 会话里，全屏窗口首帧有时不提交（屏幕空白）。
             # 分几个时间点强制重绘 + 抖动尺寸，促使服务器真正画出来。
             for d in (150, 400, 900, 1600):
@@ -392,7 +410,13 @@ class Whiteboard(Gtk.Window):
         d = Gtk.FileChooserDialog(title="保存当前页", parent=self, action=Gtk.FileChooserAction.SAVE)
         d.add_buttons("取消", Gtk.ResponseType.CANCEL, "保存", Gtk.ResponseType.OK)
         d.set_current_name("白板-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
-        pics = os.path.expanduser("~/图片")
+        d.set_do_overwrite_confirmation(True)
+        try:
+            pics = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True,
+                                  text=True, timeout=2).stdout.strip()
+        except Exception:
+            pics = ""
+        pics = pics or os.path.expanduser("~/Pictures")
         d.set_current_folder(pics if os.path.isdir(pics) else os.path.expanduser("~"))
         if d.run() == Gtk.ResponseType.OK:
             try:

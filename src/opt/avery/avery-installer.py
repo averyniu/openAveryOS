@@ -9,7 +9,7 @@
 进度按已写字节 / 总字节实时推进；写完 sync 后提示重启。
 只做一件危险但直白的事：整盘覆盖。写之前必须输入 yes 二次确认。
 """
-import os, re, subprocess, sys, threading, time
+import os, re, subprocess, sys, threading, time, shlex
 
 IMG_CANDIDATES = [
     "/run/live/medium/openaveryos.img.gz",
@@ -51,15 +51,27 @@ def _busy_disks():
 
 
 def disks():
-    out = subprocess.run(["lsblk", "-dno", "NAME,SIZE,MODEL,TYPE"], capture_output=True, text=True).stdout
+    """列出可写整盘。MODEL 里常带空格（"QEMU HARDDISK"），
+    旧版用 split(None,3) 拿最后一段当 TYPE，结果一块盘都列不出来（v107 修）。"""
+    out = subprocess.run(["lsblk", "-dno", "NAME,SIZE,MODEL,TYPE"],
+                         capture_output=True, text=True).stdout
     busy = _busy_disks()
     res = []
     for ln in out.splitlines():
-        f = ln.split(None, 3)
-        if len(f) >= 3 and f[-1] == "disk" and not f[0].startswith(("loop", "sr", "zram")):
-            if f[0] in busy:
-                continue
-            res.append((f[0], " ".join(f[1:])))
+        ln = ln.strip()
+        if not ln:
+            continue
+        head, _, typ = ln.rpartition(" ")
+        if typ != "disk":
+            continue
+        parts = head.split(None, 2)
+        if len(parts) < 2:
+            continue
+        name, size = parts[0], parts[1]
+        model = parts[2] if len(parts) > 2 else ""
+        if name.startswith(("loop", "sr", "zram")) or name in busy:
+            continue
+        res.append((name, ("%s %s" % (size, model)).strip()))
     return res
 
 
@@ -106,12 +118,21 @@ def gui():
 
     status = Gtk.Label(label=""); status.set_xalign(0); status.set_line_wrap(True)
     outer.pack_start(status, False, False, 0)
+    installing = False
+
+    def pulse():
+        if installing:
+            pbar.pulse()          # 写盘期间必须有可见活动，不能一条静止的 0%
+        return installing
 
     def worker(dev):
-        total = os.path.getsize(img)
+        # 压缩包大小 ≠ 解压后镜像大小（且 gzip ISIZE 对 >4GB 会回绕），不能拿来算百分比。
+        # 用 pulse 表示正在工作，同时显示 dd 的真实已写字节数；完成后才置 100%。
         done = 0
-        p = subprocess.Popen("gunzip -c '%s' | dd of=%s bs=8M conv=fsync 2>&1" % (img, dev),
-                             shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cmd = "set -o pipefail; gunzip -c %s | dd of=%s bs=8M conv=fsync status=progress 2>&1" % (
+            shlex.quote(img), shlex.quote(dev))
+        p = subprocess.Popen(["/bin/bash", "-c", cmd],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in p.stdout:
             if "bytes" in line and "copied" in line:
                 try:
@@ -120,21 +141,31 @@ def gui():
                     unit = part.split()[1]
                     mult = {"bytes": 1, "kB": 1000, "MB": 1e6, "GB": 1e9}.get(unit, 1)
                     done = num * mult
-                    frac = min(1.0, done / total)
-                    GLib.idle_add(pbar.set_fraction, frac)
-                    GLib.idle_add(pbar.set_text, "%d%%  已写入 %.2f GB" % (int(frac * 100), done / 1e9))
+                    GLib.idle_add(pbar.set_text, "正在写入：%.2f GB（解压中，百分比无法预先精确计算）" % (done / 1e9))
                 except Exception:
                     pass
         rc = p.wait()
+        GLib.idle_add(finish_worker, rc)
+
+    def finish_worker(rc):
+        nonlocal installing
+        installing = False
+        b.set_sensitive(True)
+        combo.set_sensitive(True)
+        entry.set_sensitive(True)
         if rc == 0:
             subprocess.run(["sync"])
-            GLib.idle_add(status.set_text, "✓ 写入完成。请拔掉安装盘并重启，系统会从硬盘启动。")
-            GLib.idle_add(pbar.set_fraction, 1.0)
-            GLib.idle_add(pbar.set_text, "100%")
+            status.set_text("✓ 写入完成。请拔掉安装盘并重启，系统会从硬盘启动。")
+            pbar.set_fraction(1.0)
+            pbar.set_text("100%")
         else:
-            GLib.idle_add(status.set_text, "✗ 写入失败（dd 返回 %s），磁盘可能未改变或已损坏，请重试。" % rc)
+            status.set_text("✗ 写入失败（管道返回 %s）。gunzip 或 dd 任一环节失败都会到这里；目标盘可能已部分写入，请重试。" % rc)
+            pbar.set_text("写入失败")
 
     def go(*_):
+        nonlocal installing
+        if installing:
+            return
         if not img:
             status.set_text("缺少镜像包，无法安装")
             return
@@ -149,7 +180,18 @@ def gui():
             status.set_text("这块盘正在使用中（有分区已挂载），不能作为安装目标")
             return
         status.set_text("正在写入 %s …（请勿断电；此操作会整盘覆盖）" % dev)
+        installing = True
+        b.set_sensitive(False)
+        combo.set_sensitive(False)
+        entry.set_sensitive(False)
+        GLib.timeout_add(200, pulse)
         threading.Thread(target=worker, args=(dev,), daemon=True).start()
+
+    def on_delete(*_):
+        if installing:
+            status.set_text("正在写盘，不能关闭安装器；请等待完成，避免中途退出失去状态。")
+            return True
+        return False
 
     bar = Gtk.Box(spacing=10)
     outer.pack_start(bar, False, False, 0)
@@ -161,6 +203,7 @@ def gui():
     b2.connect("clicked", lambda *_: win.destroy())
     bar.pack_start(b2, False, False, 0)
 
+    win.connect("delete-event", on_delete)
     win.connect("destroy", Gtk.main_quit)
     win.show_all()
     Gtk.main()

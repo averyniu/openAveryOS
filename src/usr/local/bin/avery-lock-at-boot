@@ -2,20 +2,20 @@
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# avery-lock-at-boot —— 开机锁屏页（v97 精简版）
+# avery-lock-at-boot —— 开机阶段（会话已由 LightDM/PAM 认证）
 #
-# 设计要点（本轮踩坑后的结论）：
-#   1) 不再等 xfdesktop 起来再画壁纸。xfdesktop 在某些虚拟显卡上会 SIGSEGV，
-#      等它就是白等，还会把整个脚本拖到外层 timeout 被杀，桌面停在纯色。
-#   2) 壁纸用 display -window root 直接铺根窗口，不依赖 xfconfd / xfdesktop。
-#   3) 没有设置密码时直接跳过锁屏页（本来就是自动登录），开机更快；
-#      设置过密码才显示锁屏页。
+# 重要（v107 修正）：旧版在这里又画了一层"看起来像锁屏"的根窗口图片，
+# 既不阻止任何 X 客户端操作，还会自动放行；那不是锁屏，只是壁纸。
+# 真正的锁有两道：
+#   1) 设密码后 LightDM greeter 在开机时强制验证（PAM）；
+#   2) 会话内锁定由 light-locker / xflock4（Xfce 官方锁屏栈）负责。
+# 本脚本只负责"把壁纸铺好 + 确保 locker 已运行"，不再声称已锁定。
 export DISPLAY="${DISPLAY:-:0}"
 WALL=/usr/share/backgrounds/avery-wallpaper.png
 LOG="$HOME/.local/share/avery/lock-at-boot.log"
 mkdir -p "$(dirname "$LOG")" 2>/dev/null
 
-say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>/dev/null; echo "[lock] $*" >/dev/ttyS0 2>/dev/null || true; }
+say() { echo "[$(date +%H:%M:%S)] $*" >>"$LOG" 2>/dev/null; }
 
 paint_root() {
   [ -f "$1" ] || return 0
@@ -26,24 +26,22 @@ paint_root() {
   fi
 }
 
-has_password() {
-  # 有密码：/etc/shadow 里 avery 的密码字段不是 * / ! / 空
-  local f
-  f=$(sudo -n awk -F: '$1=="avery"{print $2}' /etc/shadow 2>/dev/null)
-  [ -n "$f" ] && [ "$f" != "*" ] && [ "$f" != "!" ] && [ "${f:0:1}" != "!" ] && [ "${f:0:1}" != "*" ]
-}
-
 paint_root "$WALL"
-say "wallpaper painted (no xfdesktop dependency)"
+say "wallpaper painted"
 
-if ! has_password; then
-  say "no password: skip lock page, go straight to desktop"
-  exit 0
+# 会话内锁屏服务：有就常驻（由 xfce4-power-manager / 空闲策略触发），没有就明确记录。
+if command -v light-locker >/dev/null 2>&1; then
+  pgrep -u "$(id -u)" -x light-locker >/dev/null 2>&1 || {
+    setsid light-locker >>"$LOG" 2>&1 &
+    say "light-locker started"
+  }
+else
+  say "no light-locker: session lock falls back to xflock4 (Xfce) 或 xscreensaver"
 fi
 
-rm -f /tmp/avery.lock
-say "lock page on"
-timeout 25 /usr/bin/python3 /opt/avery/avery-lockscreen.py >>"$LOG" 2>&1
-say "lock page off rc=$?"
-paint_root "$WALL"
+if [ -f /var/lib/avery/pass-set ]; then
+  say "password set: boot authentication handled by lightdm greeter (PAM)"
+else
+  say "no password: autologin session, no lock page"
+fi
 exit 0

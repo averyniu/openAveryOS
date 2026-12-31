@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 输入法设置 —— 候选词数量、简繁、云拼音、模糊音、词库导入（本地词库）"""
-import os, subprocess, shutil
+import os, subprocess, shutil, sys
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
@@ -30,14 +30,62 @@ def read_conf():
     return d
 
 
+KI = ("PageSize", "CloudPinyinEnabled", "FuzzyEnabled")
+
+
 def write_conf(d):
+    """只改这三项，其它段落和用户自己的设置原样保留。
+
+    旧版用 "w" 整文件重写 pinyin.conf，会把双拼方案、按键、云拼音源等一并抹掉。
+    返回 True/False，界面据此显示真实结果。
+    """
     os.makedirs(CONF_DIR, exist_ok=True)
-    with open(PINYIN, "w", encoding="utf-8") as f:
-        f.write("[Behavior]\n")
-        f.write("PageSize=%s\n" % d.get("PageSize", "7"))
-        f.write("CloudPinyinEnabled=%s\n" % d.get("CloudPinyinEnabled", "False"))
-        f.write("FuzzyEnabled=%s\n" % d.get("FuzzyEnabled", "True"))
-    sh("fcitx5-remote -r >/dev/null 2>&1; (pkill -x fcitx5; sleep 1; nohup fcitx5 -d >/dev/null 2>&1 &) 2>/dev/null")
+    lines = []
+    if os.path.exists(PINYIN):
+        try:
+            with open(PINYIN, encoding="utf-8", errors="ignore") as f:
+                lines = f.read().splitlines()
+        except Exception:
+            lines = []
+    want = {"PageSize": str(d.get("PageSize", "7")),
+            "CloudPinyinEnabled": str(d.get("CloudPinyinEnabled", "False")),
+            "FuzzyEnabled": str(d.get("FuzzyEnabled", "True"))}
+    out, section, seen = [], "", set()
+    for line in lines:
+        st = line.strip()
+        if st.startswith("[") and st.endswith("]"):
+            section = st
+            out.append(line)
+            continue
+        key = st.split("=", 1)[0].strip() if "=" in st else ""
+        if section == "[Behavior]" and key in want:
+            out.append("%s=%s" % (key, want[key]))
+            seen.add(key)
+        else:
+            out.append(line)
+    missing = [k for k in KI if k not in seen]
+    if missing:
+        # 没有 [Behavior] 段就补一个，缺的键追加进去
+        if "[Behavior]" not in [l.strip() for l in out]:
+            out.append("[Behavior]")
+        out += ["%s=%s" % (k, want[k]) for k in missing]
+    try:
+        tmp = PINYIN + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("\n".join(out).rstrip("\n") + "\n")
+        os.replace(tmp, PINYIN)
+    except Exception as e:
+        return False, "写入 %s 失败：%s" % (PINYIN, e)
+    if not shutil.which("fcitx5"):
+        return False, "配置已写入，但系统里没有 fcitx5，输入法未重载"
+    r = sh("fcitx5-remote -r >/dev/null 2>&1")
+    if r.returncode != 0:
+        # 重载失败时给一次重启机会，仍失败则如实返回
+        sh("(pkill -x fcitx5; sleep 1; nohup fcitx5 -d >/dev/null 2>&1 &) 2>/dev/null")
+        r2 = sh("fcitx5-remote -r >/dev/null 2>&1")
+        if r2.returncode != 0:
+            return False, "配置已写入，但 fcitx5 未接受重载（可能需要重新登录）"
+    return True, ""
 
 
 def dict_lines():
@@ -47,6 +95,31 @@ def dict_lines():
         return sum(1 for _ in open(USER_DICT, encoding="utf-8", errors="ignore"))
     except Exception:
         return 0
+
+
+def append_dict(path):
+    """导入并去重；供 GUI 与 OOBE 的 --import-industry 共同使用。"""
+    os.makedirs(DICT_DIR, exist_ok=True)
+    existing = set()
+    if os.path.exists(USER_DICT):
+        for line in open(USER_DICT, encoding="utf-8", errors="ignore"):
+            parts = line.rstrip("\n").split("\t")
+            if parts:
+                existing.add(parts[-1].strip())
+    rows = []
+    seen = set(existing)
+    for line in open(path, encoding="utf-8", errors="ignore"):
+        w = line.strip()
+        if w and not w.startswith("#") and w not in seen:
+            rows.append("0\t0\t%s\n" % w)
+            seen.add(w)
+    if rows:
+        with open(USER_DICT, "a", encoding="utf-8") as out:
+            out.writelines(rows)
+    r = sh("fcitx5-remote -r >/dev/null 2>&1")
+    if r.returncode != 0:
+        raise RuntimeError("词已写入，但 fcitx5 重载失败")
+    return len(rows)
 
 
 class Win(Gtk.Window):
@@ -127,22 +200,20 @@ class Win(Gtk.Window):
         self.c["PageSize"] = str(int(self.spin.get_value()))
         self.c["CloudPinyinEnabled"] = "True" if self.cloud.get_active() else "False"
         self.c["FuzzyEnabled"] = "True" if self.fuzzy.get_active() else "False"
-        write_conf(self.c)
-        self.say("✓ 已保存：候选 %s 个／云拼音 %s／模糊音 %s" % (
-            self.c["PageSize"], "开" if self.cloud.get_active() else "关",
-            "开" if self.fuzzy.get_active() else "关"))
+        ok, msg = write_conf(self.c)
+        if ok:
+            self.say("✓ 已保存：候选 %s 个／云拼音 %s／模糊音 %s" % (
+                self.c["PageSize"], "开" if self.cloud.get_active() else "关",
+                "开" if self.fuzzy.get_active() else "关"))
+        else:
+            self.say("✗ 未保存成功：%s" % msg)
 
     def _append(self, path):
-        os.makedirs(DICT_DIR, exist_ok=True)
-        n = 0
-        with open(USER_DICT, "a", encoding="utf-8") as out:
-            for line in open(path, encoding="utf-8", errors="ignore"):
-                w = line.strip()
-                if w and not w.startswith("#"):
-                    out.write("0\t0\t%s\n" % w)
-                    n += 1
-        sh("fcitx5-remote -r >/dev/null 2>&1")
-        self.say("✓ 已导入 %d 条词（文件：%s）" % (n, path))
+        try:
+            n = append_dict(path)
+            self.say("✓ 已导入 %d 条新词（重复词已跳过；文件：%s）" % (n, path))
+        except Exception as e:
+            self.say("✗ 导入失败：%s" % e)
 
     def import_dict(self, *_):
         d = Gtk.FileChooserDialog(title="选择词库", parent=self, action=Gtk.FileChooserAction.OPEN)
@@ -159,4 +230,13 @@ class Win(Gtk.Window):
 
 
 if __name__ == "__main__":
+    if "--import-industry" in sys.argv:
+        # OOBE 无界面入口；旧版会误开设置窗口并把首启线程卡住。
+        try:
+            n = append_dict(BUILTIN)
+            print("行业词库导入完成：%d 条新词" % n)
+            sys.exit(0)
+        except Exception as e:
+            print("行业词库导入失败：%s" % e, file=sys.stderr)
+            sys.exit(1)
     w = Win(); w.show_all(); Gtk.main()

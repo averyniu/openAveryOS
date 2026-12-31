@@ -2,8 +2,10 @@
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
+set -o pipefail
 # Avery 特权助手 —— 只做白名单里的系统级操作，供图形界面无密码调用
-# sudoers: avery ALL=(root) NOPASSWD: /usr/local/bin/avery-root
+# 真实 sudoers 见 /etc/sudoers.d/90-avery-nopasswd（avery 免密全权）。
+# 本脚本的定位是「统一入口 + 参数校验」，不是权限边界，别当成沙箱。
 set -u
 cmd="${1:-}"; shift || true
 
@@ -28,7 +30,7 @@ EOF
     echo "locale set to $loc"
     ;;
   ufw-on)
-    ufw --force reset >/dev/null 2>&1
+    # 不 reset：打开防火墙不能顺手删掉用户已有的端口/应用规则。
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
     ufw allow in on lo >/dev/null 2>&1
@@ -76,7 +78,10 @@ EOF
   check-password)
     # 从标准输入读明文密码，用 /etc/shadow 里的哈希比对（crypt）。
     # 不经过 shell 拼接、不回显、不写日志。
-    user="${1:-avery}"
+    user="${SUDO_USER:-avery}"
+    if [ "$user" = root ] || [ -z "$user" ]; then user=avery; fi
+    # 这是免密 helper，不能接受调用者任意指定 root/其他账号来校验密码。
+    [ "$user" = avery ] || { echo "only the openAveryOS desktop user is supported"; exit 2; }
     shift 2>/dev/null || true
     /usr/bin/python3 - "$user" <<'PYEOF'
 import crypt, sys
@@ -99,7 +104,9 @@ PYEOF
     ;;
   set-password)
     # 密码走标准输入，不出现在 ps 与命令历史里
-    user="${1:-avery}"
+    user="${SUDO_USER:-avery}"
+    if [ "$user" = root ] || [ -z "$user" ]; then user=avery; fi
+    [ "$user" = avery ] || { echo "only the openAveryOS desktop user is supported"; exit 2; }
     pw="$(head -n1)"
     [ -z "$pw" ] && { echo "empty"; exit 2; }
     printf '%s:%s\n' "$user" "$pw" | chpasswd && echo "password changed for $user"
@@ -114,17 +121,27 @@ PYEOF
     ;;
   set-autologin)
     who="${1:-off}"
-    conf=/etc/lightdm/lightdm.conf
-    mkdir -p /etc/lightdm
-    touch "$conf"
-    sed -i '/^autologin-user=/d;/^autologin-user-timeout=/d' "$conf"
-    if [ "$who" != "off" ]; then
-      grep -q '^\[Seat:\*\]' "$conf" || printf '\n[Seat:*]\n' >> "$conf"
-      printf 'autologin-user=%s\nautologin-user-timeout=0\n' "$who" >> "$conf"
-      echo "autologin=$who"
-    else
-      echo "autologin=off"
-    fi
+    case "$who" in
+      off) ;;
+      avery) ;;
+      *) echo "only avery/off is allowed"; exit 2 ;;
+    esac
+    # 与 avery-passwd 共用同一个 drop-in，避免主配置关了、drop-in 仍自动登录。
+    conf=/etc/lightdm/lightdm.conf.d/60-avery-autologin.conf
+    mkdir -p "$(dirname "$conf")"
+    {
+      echo '[Seat:*]'
+      echo 'greeter-session=lightdm-gtk-greeter'
+      echo 'user-session=avery'
+      echo 'autologin-session=avery'
+      if [ "$who" != off ]; then
+        echo 'autologin-user=avery'
+        echo 'autologin-user-timeout=0'
+      fi
+    } > "$conf.avery.tmp"
+    chmod 0644 "$conf.avery.tmp"
+    mv -f "$conf.avery.tmp" "$conf"
+    echo "autologin=$who"
     ;;
   set-ntp)
     v="${1:-true}"
@@ -142,21 +159,41 @@ PYEOF
   clean-storage)
     apt-get clean >/dev/null 2>&1
     journalctl --vacuum-size=32M >/dev/null 2>&1
-    rm -rf /var/cache/apt/archives/*.deb /tmp/* 2>/dev/null
+    # 与 avery-clean 同一安全口径：只处理 3 天前的顶层临时项；
+    # lsof 不在就不删，且永不碰 avery-*、X11/ICE socket、systemd 私有目录。
+    find /tmp -mindepth 1 -maxdepth 1 -mtime +3 -print0 2>/dev/null | while IFS= read -r -d '' f; do
+      case "$f" in /tmp/avery-*|/tmp/.X11-unix|/tmp/.ICE-unix|/tmp/systemd-private-*) continue ;; esac
+      if command -v lsof >/dev/null 2>&1; then
+        lsof -- "$f" >/dev/null 2>&1 || rm -rf -- "$f" 2>/dev/null
+      fi
+    done
     echo "cleaned"
     ;;
   apt-install)
+    [ $# -eq 0 ] && { echo "no package"; exit 2; }
+    for p in "$@"; do case "$p" in -*|*[!A-Za-z0-9.+:-]*) echo "invalid package: $p"; exit 2 ;; esac; done
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" 2>&1 | tail -6
     ;;
   apt-remove)
     [ $# -eq 0 ] && { echo "no package"; exit 2; }
     for p in "$@"; do
+      case "$p" in -*|*[!A-Za-z0-9.+:-]*) echo "invalid package: $p"; exit 2 ;; esac
       dpkg -s "$p" 2>/dev/null | grep -q '^Essential: yes' && { echo "refuse: $p essential"; exit 3; }
       case "$p" in
         ubuntu-*|systemd|base-files|xorg|xserver-xorg*|casper|linux-image*|grub*|avery*)
           echo "refuse: $p protected"; exit 3 ;;
       esac
     done
+    # 先模拟完整依赖闭包：连带删除桌面/登录器/网络同样拒绝。
+    SIM=$(DEBIAN_FRONTEND=noninteractive apt-get -s --purge --remove "$@" 2>&1) || {
+      printf '%s\n' "$SIM" | tail -8; exit 4; }
+    while read -r _state pkg _rest; do
+      case "$pkg" in
+        ubuntu-*|systemd|base-files|xorg|xserver-xorg*|casper|linux-image*|grub*|avery*|\
+        xfce4|xfce4-*|xfwm4|xfdesktop|lightdm|network-manager|sudo|apt|dpkg|bash|coreutils)
+          echo "refuse: dependency would remove protected $pkg"; exit 3 ;;
+      esac
+    done < <(printf '%s\n' "$SIM" | awk '/^Remv / {print $1, $2}')
     DEBIAN_FRONTEND=noninteractive apt-get remove -y --purge "$@" 2>&1 | tail -6
     ;;
   snapshot-info)

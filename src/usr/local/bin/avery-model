@@ -17,16 +17,25 @@ ensure_ollama() {
 
 write_cfg() {
   local m="$1"
+  case "$m" in *[!A-Za-z0-9._:/-]*|'') echo "模型名含非法字符" >&2; return 2 ;; esac
   mkdir -p "$(dirname "$CFG")"
-  cat > "$CFG" <<JSON
-{
- "provider": "ollama",
- "base_url": "http://127.0.0.1:11434/v1",
- "api_key": "ollama",
- "model": "$m"
-}
-JSON
-  echo "已把 AveryAI 切换到本地模型：$m（base_url http://127.0.0.1:11434/v1）"
+  /usr/bin/python3 - "$CFG" "$m" <<'PY'
+import json, os, sys
+path, model = sys.argv[1], sys.argv[2]
+try:
+    d = json.load(open(path, encoding="utf-8"))
+except Exception:
+    d = {}
+d.update({"provider": "ollama", "base": "http://127.0.0.1:11434/v1",
+          "base_url": "http://127.0.0.1:11434/v1", "key": "ollama",
+          "api_key": "ollama", "model": model, "enabled": True})
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(d, f, ensure_ascii=False, indent=2)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PY
+  echo "已把 AveryAI 切换到本地模型：$m（base http://127.0.0.1:11434/v1）"
 }
 
 case "${1:-setup}" in
@@ -36,7 +45,7 @@ case "${1:-setup}" in
   pull)
     [ -z "$2" ] && { echo "用法：avery-model pull qwen2.5:3b"; exit 1; }
     ensure_ollama || exit 1
-    (nohup ollama serve >/tmp/ollama.log 2>&1 &) ; sleep 2
+    (pgrep -x ollama >/dev/null || nohup ollama serve >/tmp/ollama.log 2>&1 &) ; sleep 2
     ollama pull "$2" && write_cfg "$2"
     ;;
   rm)
