@@ -3,7 +3,7 @@
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 """按硬件画像自动适配：虚拟机走"省电省帧"档，真机走"硬件合成"档。可回滚。"""
-import json, os, shutil, subprocess, sys, time
+import json, os, shlex, shutil, subprocess, sys, time
 
 LOG = '/var/log/avery/adapt.log'
 CAPS = '/usr/share/avery/capabilities.json'
@@ -56,8 +56,10 @@ WALL_SD = '/usr/share/backgrounds/avery-wallpaper-720.jpg'
 
 
 def set_wallpaper(path):
+    # 路径直接拼进 shell：名字里带空格/引号就失效（v106 修，改用 shlex.quote）
+    q = shlex.quote(path)
     sh('for k in $(xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -E "last-image$"); do '
-       'xfconf-query -c xfce4-desktop -p "$k" -s %s >/dev/null 2>&1; done' % path)
+       'xfconf-query -c xfce4-desktop -p "$k" -s %s >/dev/null 2>&1; done' % q)
     log('wallpaper -> %s' % path)
 
 
@@ -65,7 +67,8 @@ def set_perf(mode):
     try:
         d = os.path.expanduser('~/.config/avery')
         os.makedirs(d, exist_ok=True)
-        open(os.path.join(d, 'perf'), 'w').write(mode)
+        with open(os.path.join(d, 'perf'), 'w') as f:
+            f.write(mode)
         log('perf mode=%s' % mode)
     except Exception:
         pass
@@ -101,12 +104,19 @@ def write_caps(h, tag):
                                   'reason': '内存/GPU 不足时降低壁纸开销'},
         },
     }
+    ok = False
     try:
         os.makedirs(os.path.dirname(CAPS), exist_ok=True)
-        json.dump(caps, open(CAPS, 'w'), ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-    log('caps written: %s profile=%s' % (CAPS, tag))
+        tmp = CAPS + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(caps, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, CAPS)
+        ok = True
+    except Exception as e:
+        log('caps write failed: %s' % e)
+    # 以前不管写没写成都记"written"，排查时会被误导（v106 修）
+    log('caps %s: %s profile=%s' % ('written' if ok else 'NOT written', CAPS, tag))
+    return ok
 
 
 def main():

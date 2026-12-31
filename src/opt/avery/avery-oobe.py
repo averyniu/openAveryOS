@@ -134,7 +134,17 @@ def gui():
     bar.set_margin_start(28); bar.set_margin_end(28); bar.set_margin_bottom(22)
     outer.pack_start(bar, False, False, 0)
     skip = Gtk.Button(label="跳过")
-    skip.connect("clicked", lambda *_: (open(MARK, "w").write("skipped\n"), win.destroy()))
+    def skip_now(*_a):
+        # 旧版直接 open(MARK,"w")，目录不存在时抛异常，窗口关不掉（v106 修）
+        try:
+            os.makedirs(os.path.dirname(MARK), exist_ok=True)
+            with open(MARK, "w") as f:
+                f.write("skipped\n")
+        except Exception:
+            pass
+        win.destroy()
+
+    skip.connect("clicked", skip_now)
     bar.pack_start(skip, False, False, 0)
     btn_start = Gtk.Button(label="开始")
     btn_start.get_style_context().add_class("suggested-action")

@@ -22,8 +22,11 @@ def load():
 
 def save(items):
     os.makedirs(os.path.dirname(DATA), exist_ok=True)
-    with open(DATA, "w") as f:
+    tmp = DATA + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(items[:40], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, DATA)
+    os.chmod(DATA, 0o600)  # 可能是密码，只给本人读（v106 修）
 
 
 class ClipWin(Gtk.Window):
@@ -95,6 +98,13 @@ class ClipWin(Gtk.Window):
         text = self.clip.wait_for_text()
         if not text or len(text.strip()) < 2:
             return
+        # clipd 守护在另一个进程里也在往同一个文件写；面板若拿自己的内存直接覆盖，
+        # 会把守护刚记下的条目丢掉。先合并磁盘最新内容（v106 修）
+        disk = load()
+        for it in self.items:
+            if it not in disk:
+                disk.append(it)
+        self.items = disk
         if self.items and self.items[0].get("t") == text:
             return
         self.items.insert(0, {"t": text, "ts": int(time.time())})

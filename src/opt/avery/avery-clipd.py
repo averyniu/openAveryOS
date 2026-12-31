@@ -37,6 +37,8 @@ def save(items):
         with open(tmp, "w") as f:
             json.dump(items[:MAX], f, ensure_ascii=False, indent=1)
         os.replace(tmp, DATA)
+        # 剪贴板里可能是密码/密钥，历史文件必须只有本人可读（v106 修）
+        os.chmod(DATA, 0o600)
     except Exception:
         pass
 
@@ -50,8 +52,13 @@ class Clipd:
         GLib.timeout_add(1500, self.poll)
 
     def poll(self):
+        # 剪贴板 owner 直接退出时 request_text 可能永不回调，busy 会一直是 True，
+        # 守护从此不再记录任何复制内容。加 5 秒看门狗复位（v106 修）
+        if self.busy and (time.time() - getattr(self, "busy_at", 0)) > 5:
+            self.busy = False
         if not self.busy:
             self.busy = True
+            self.busy_at = time.time()
             try:
                 self.clip.request_text(self._got)
             except Exception:

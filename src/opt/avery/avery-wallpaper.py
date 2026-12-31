@@ -19,27 +19,59 @@ def sh(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True)
 
 
+def run(args, timeout=8):
+    """列表参数，不经 shell。路径里有引号/空格/$(...)都不会被解释（v106 修）"""
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except Exception as e:
+        return subprocess.CompletedProcess(args, 1, "", str(e))
+
+
 def apply_desktop(path):
+    """返回 (ok, 说明)。旧版每步都不看返回码，失败也照样打 ✓"""
     r = sh("xfconf-query -c xfce4-desktop -l | grep -o '/backdrop/screen0/monitor[^/]*' | sort -u")
-    for m in r.stdout.split():
-        sh(f'xfconf-query -c xfce4-desktop -p "{m}/image-path" -s "{path}"')
-        sh(f'xfconf-query -c xfce4-desktop -p "{m}/image-style" -s 3')
-        sh(f'xfconf-query -c xfce4-desktop -p "{m}/image-show" -s true')
+    mons = [m for m in r.stdout.split() if m]
+    if not mons:
+        return False, "找不到显示器条目（xfdesktop 没跑起来？）"
+    bad = []
+    for m in mons:
+        for prop, val in (("%s/image-path" % m, path),
+                          ("%s/image-style" % m, "3"),
+                          ("%s/image-show" % m, "true")):
+            x = run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", val])
+            if x.returncode != 0:
+                bad.append(prop)
         for w in range(4):
-            sh(f'xfconf-query -c xfce4-desktop -p "{m}/workspace{w}/last-image" -s "{path}"')
-            sh(f'xfconf-query -c xfce4-desktop -p "{m}/workspace{w}/image-style" -s 3')
+            for prop, val in (("%s/workspace%d/last-image" % (m, w), path),
+                              ("%s/workspace%d/image-style" % (m, w), "3")):
+                x = run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", val])
+                if x.returncode != 0:
+                    bad.append(prop)
+    # 让 xfdesktop 真正重画；-x 精确匹配，不会误杀同前缀进程
     sh("pkill -x xfdesktop; sleep 1; (xfdesktop >/dev/null 2>&1 &)")
+    if bad:
+        return False, "有 %d 个属性没写进去（%s）" % (len(bad), bad[0])
+    return True, "已应用到 %d 个显示器" % len(mons)
 
 
 def apply_lock(path):
-    sh(f"sudo -n cp '{path}' {LOCK_COPY}")
-    sh(f"sudo -n chmod 644 {LOCK_COPY}")
-    r = sh(f"sudo -n grep -q '^background=' {GREETER}")
+    """返回 (ok, 说明)。旧版 sudo -n 失败也照样打 ✓（v106 修）"""
+    if not os.path.exists(path):
+        return False, "图片不存在：%s" % path
+    x = run(["sudo", "-n", "cp", path, LOCK_COPY], 30)
+    if x.returncode != 0:
+        return False, "没有免密 sudo 权限，锁屏图没换上"
+    run(["sudo", "-n", "chmod", "644", LOCK_COPY], 10)
+    r = sh("sudo -n grep -q '^background=' %s" % GREETER)
     if r.returncode == 0:
-        sh(f"sudo -n sed -i 's|^background=.*|background={LOCK_COPY}|' {GREETER}")
+        run(["sudo", "-n", "sed", "-i",
+             "s|^background=.*|background=%s|" % LOCK_COPY, GREETER], 10)
     else:
-        sh(f"echo 'background={LOCK_COPY}' | sudo -n tee -a {GREETER} >/dev/null")
-    sh(f"sudo -n sed -i 's|^#background=.*|background={LOCK_COPY}|' {GREETER}")
+        sh("printf 'background=%s\n' | sudo -n tee -a %s >/dev/null" % (LOCK_COPY, GREETER))
+    x = sh("sudo -n grep -q '^background=%s' %s" % (LOCK_COPY, GREETER))
+    if x.returncode != 0:
+        return False, "写 greeter 配置失败，锁屏图未生效"
+    return True, "锁屏图已换好（下次锁屏/登录生效）"
 
 
 class Win(Gtk.Window):
@@ -133,14 +165,14 @@ class Win(Gtk.Window):
     def do_desktop(self):
         if not self.sel:
             self.msg.set_text("请先选一张图片"); return
-        apply_desktop(self.sel)
-        self.msg.set_text("✓ 桌面壁纸已更新")
+        ok, info = apply_desktop(self.sel)
+        self.msg.set_text(("✓ 桌面壁纸已更新 · " + info) if ok else ("✗ " + info))
 
     def do_lock(self):
         if not self.sel:
             self.msg.set_text("请先选一张图片"); return
-        apply_lock(self.sel)
-        self.msg.set_text("✓ 锁屏壁纸已更新（下次锁屏/登录生效）")
+        ok, info = apply_lock(self.sel)
+        self.msg.set_text(("✓ " + info) if ok else ("✗ " + info))
 
 
 if __name__ == "__main__":

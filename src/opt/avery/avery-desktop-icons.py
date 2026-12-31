@@ -10,6 +10,7 @@
 #   这里直接自己画一层：一个 keep_below 的全屏窗口，底下铺壁纸，左侧摆图标。
 #   胶囊 Dock 自带 always-on-top，会盖在这层之上，层级天然正确。
 import os
+import shlex
 import subprocess
 import sys
 
@@ -54,7 +55,8 @@ def find_icon(name):
 
 def open_app(cmd):
     try:
-        subprocess.Popen(cmd.split(), start_new_session=True,
+        # str.split() 不认引号，路径带空格/带参数的应用会被拆坏（v106 修）
+        subprocess.Popen(shlex.split(cmd), start_new_session=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:
         log("exec fail %s: %s" % (cmd, e))

@@ -154,9 +154,23 @@ def activate_window(win_id):
 
 
 # ---------------- 录屏 ----------------
+REC_PID_FILE = "/tmp/avery-rec.pid"
+
+
 def rec_pids():
-    rc, o = sh(["pgrep", "-f", "ffmpeg.*x11grab"])
-    return [int(x) for x in o.split() if x.strip().isdigit()]
+    """只认系统录屏 pid 文件里记的那个进程，并且核对 cmdline 是 Avery 录屏的 ffmpeg。
+    旧版 pgrep -f ffmpeg.*x11grab 会把别人的录屏一起打断，还会和主录屏各记各的
+    状态导致同时录两份（v106 修）"""
+    try:
+        pid = int(open(REC_PID_FILE).read().strip())
+    except Exception:
+        return []
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            cmd = f.read().decode("utf-8", "replace")
+    except Exception:
+        return []
+    return [pid] if "x11grab" in cmd else []
 
 
 def toggle_record():
@@ -174,12 +188,28 @@ def toggle_record():
     os.makedirs(outdir, exist_ok=True)
     import time
     out = os.path.join(outdir, "Avery录屏-%s.mp4" % time.strftime("%Y%m%d-%H%M%S"))
-    subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
-                      "-video_size", "1920x1080",
-                      "-i", os.environ.get("DISPLAY", ":0") + ".0",
-                      "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", out],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+    # 分辨率/display 不能写死；和主录屏同一套规则（v106 修）
+    d = os.environ.get("DISPLAY", ":0")
+    target = d if "." in d.split(":")[-1] else d + ".0"
+    size = "1920x1080"
+    try:
+        info = subprocess.run(["xdpyinfo"], capture_output=True, text=True, timeout=5).stdout
+        import re as _re
+        mm = _re.search(r"dimensions:\s+(\d+)x(\d+)", info)
+        if mm:
+            size = "%sx%s" % (mm.group(1), mm.group(2))
+    except Exception:
+        pass
+    proc = subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
+                             "-video_size", size, "-i", target,
+                             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                             "-pix_fmt", "yuv420p", out],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    try:
+        open(REC_PID_FILE, "w").write(str(proc.pid))
+    except Exception:
+        pass
     notify("录屏中", "再点一次结束")
     return True
 

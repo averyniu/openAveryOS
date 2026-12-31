@@ -169,6 +169,7 @@ class Win(Gtk.Window):
 
     def apply(self, *a):
         moves = []
+        skipped = []
         for row in self.store:
             if row[0]:
                 src = os.path.join(self.path, row[1])
@@ -176,6 +177,9 @@ class Win(Gtk.Window):
                 dst = os.path.join(dst_dir, row[1])
                 if os.path.exists(src) and not os.path.exists(dst):
                     moves.append((src, dst_dir, dst))
+                elif os.path.exists(src) and os.path.exists(dst):
+                    # 目标同名文件已存在：旧版静默跳过，用户以为全整理完了（v106 修）
+                    skipped.append(row[1])
         if not moves:
             self.status.set_text("没有需要移动的文件。")
             return
@@ -193,7 +197,11 @@ class Win(Gtk.Window):
             json.dump(done, f, ensure_ascii=False, indent=1)
         self.last_log = log
         L.audit("organize", "%s → %d 个文件" % (self.path, len(done)))
-        self.status.set_text("已整理 %d 个文件。记录：%s" % (len(done), log))
+        tip = "已整理 %d 个文件。" % len(done)
+        if skipped:
+            tip += "有 %d 个同名文件已在目标目录，未覆盖也未移动（%s）。" % (
+                len(skipped), skipped[0])
+        self.status.set_text(tip + "记录：%s" % log)
         self.analyze()
 
     def undo(self, *a):
