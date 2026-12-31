@@ -36,7 +36,7 @@ TOP = 24
 ITEMS = [
     ("回收站", "user-trash", "thunar trash:///"),
     ("文件系统", "drive-harddisk", "thunar /"),
-    ("主文件夹", "user-home", "thunar ~"),
+    ("主文件夹", "user-home", "thunar " + shlex.quote(os.path.expanduser("~"))),
     ("工具箱", "applications-utilities", "avery-toolbox"),
     ("系统设置", "preferences-system", "avery-settings"),
     ("AI 助手", "applications-science", "avery-ai"),

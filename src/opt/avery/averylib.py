@@ -215,12 +215,15 @@ def parse_desktop(path):
     zh = d.get("Name[zh_CN]") if ui_lang() == "zh" else None
     name = zh or (ZH_EXTRA.get(base) if ui_lang() == "zh" else None) or d.get("Name")
     d["_name"] = name or d.get("Name", "")
-    d["_generic"] = (d.get("GenericName[zh_CN]") if lang == "zh" else d.get("GenericName")) or ""
+    d["_generic"] = (d.get("GenericName[zh_CN]") if lang == "zh_CN" else d.get("GenericName")) or ""
     ex = d.get("Exec", "")
+    # desktop 规范里 %% 代表字面量 %：先替换成哨兵，否则会被下面当成占位符破坏（v109 修）
+    ex = ex.replace("%%", "\x00PCT\x00")
     # 之前只清 %f %F %u %U，%i %c %k 之类会当参数留下来，应用启动报错（v106 修）
     for junk in ("%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k",
                  "%v", "%m"):
         ex = ex.replace(junk, "")
+    ex = ex.replace("\x00PCT\x00", "%")
     ex = " ".join(ex.split())
     d["_exec"] = ex.strip()
     d["_path"] = path

@@ -214,9 +214,13 @@ INDUSTRIES = [
     ]),
     ("edu", "教育课堂", "备课、上课、录课、布置作业需要的轻量工具", [
         dict(id="shot", t="全屏截图", d="立即截取整屏，存到图片目录，方便做课件",
-             f="none", run=lambda a: b('mkdir -p ~/图片 ~/Pictures; '
-                                       'xfce4-screenshooter -f -s ~/Pictures/截图-%s.png && '
-                                       'ls -l ~/Pictures/截图-%s.png' % (TS(), TS()))),
+             f="none", run=lambda a: b('mkdir -p ~/Pictures && cd ~/Pictures || exit 2; '
+                                       'touch /tmp/.avery-shot-marker; '
+                                       'xfce4-screenshooter -f -s . >/dev/null 2>&1; '
+                                       'f=$(find . -maxdepth 1 -name "*.png" '
+                                       '-newer /tmp/.avery-shot-marker -print | head -1); '
+                                       'rm -f /tmp/.avery-shot-marker; '
+                                       '[ -n "$f" ] && ls -l "$f" || echo "截图失败：没有生成文件"')),
         dict(id="rec", t="录制屏幕", d="录 30 秒整屏视频（MP4），讲题、演示、答疑都能用",
              f="none", run=lambda a: b(
                  'mkdir -p ~/视频 ~/Videos; cd ~/Videos; '

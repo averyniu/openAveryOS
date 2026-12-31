@@ -276,7 +276,7 @@ class Win(Gtk.Window):
             GLib.timeout_add_seconds(3, lambda: (n.destroy(), False)[1])
 
     def show_text(self, title, text):
-        d = Gtk.Dialog(title=title, transient_for=self.win, modal=True)
+        d = Gtk.Dialog(title=title, transient_for=self, modal=True)
         d.add_buttons("关闭", Gtk.ResponseType.CLOSE)
         d.set_default_size(720, 480)
         sw = Gtk.ScrolledWindow(); sw.set_vexpand(True); sw.set_hexpand(True)
@@ -347,10 +347,14 @@ class Win(Gtk.Window):
 
     def join(self, ssid):
         pw = self.ent_pw.get_text()
+        argv = ["nmcli", "device", "wifi", "connect", ssid]
         if pw:
-            out = sh("nmcli device wifi connect '%s' password '%s'" % (ssid, pw), 40)
-        else:
-            out = sh("nmcli device wifi connect '%s'" % ssid, 40)
+            argv += ["password", pw]
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=40)
+            out = ((r.stdout or "") + (r.stderr or "")).strip()
+        except Exception as e:
+            out = "ERR %s" % e
         self.toast(("连接成功：" if "successfully" in out else "结果：") + out[:80])
 
     def page_bt(self):
@@ -526,12 +530,12 @@ class Win(Gtk.Window):
         threading.Thread(target=work, daemon=True).start()
 
     def share_pid(self):
-        p = os.path.join(L.CONF, "share.pid")
+        p = os.path.join(L.CFG_DIR, "share.pid")
         try:
             pid = int(open(p, encoding="utf-8").read().strip())
             cmd = open("/proc/%d/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode(errors="ignore")
             return pid if "http.server" in cmd and " 8899 " in (" " + cmd + " ") else 0
-        except Exception:
+        except (OSError, ValueError):
             return 0
 
     def start_share(self):
@@ -539,7 +543,7 @@ class Win(Gtk.Window):
             self.upd_share(); self.toast("文件共享已在运行"); return
         d = os.path.expanduser("~/共享")
         os.makedirs(d, exist_ok=True)
-        os.makedirs(L.CONF, exist_ok=True)
+        os.makedirs(L.CFG_DIR, exist_ok=True)
         ip = sh("ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1")
         try:
             p = subprocess.Popen(["python3", "-m", "http.server", "8899", "--bind", "0.0.0.0",
@@ -548,9 +552,9 @@ class Win(Gtk.Window):
             time.sleep(.5)
             if p.poll() is not None:
                 self.toast("共享启动失败：端口 8899 可能被占用"); return
-            with open(os.path.join(L.CONF, "share.pid"), "w", encoding="utf-8") as f:
+            with open(os.path.join(L.CFG_DIR, "share.pid"), "w", encoding="utf-8") as f:
                 f.write(str(p.pid))
-            os.chmod(os.path.join(L.CONF, "share.pid"), 0o600)
+            os.chmod(os.path.join(L.CFG_DIR, "share.pid"), 0o600)
             self.lbl_share.set_text("已开启：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
             self.toast("文件共享已开启；局域网内知道地址的人可读取共享目录")
         except Exception as e:
@@ -564,7 +568,7 @@ class Win(Gtk.Window):
             except ProcessLookupError:
                 pass
         try:
-            os.remove(os.path.join(L.CONF, "share.pid"))
+            os.remove(os.path.join(L.CFG_DIR, "share.pid"))
         except FileNotFoundError:
             pass
         self.lbl_share.set_text("未开启")
@@ -576,7 +580,7 @@ class Win(Gtk.Window):
                 self.lbl_share.set_text("运行中：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
             else:
                 self.lbl_share.set_text("未开启")
-        return False
+        return True
 
     # ================= 个性化 =================
     def page_desktop(self):
@@ -593,7 +597,7 @@ class Win(Gtk.Window):
             self.wp_combo.append_text(w)
         curf = ""
         try:
-            cj = json.load(open(os.path.join(L.CONF, "wallpaper.json"), encoding="utf-8"))
+            cj = json.load(open(os.path.join(L.CFG_DIR, "wallpaper.json"), encoding="utf-8"))
             curf = os.path.basename(cj.get("path", ""))
         except Exception:
             curf = os.path.basename(str(self.hw.get("wallpaper") or "avery-wallpaper.png"))
@@ -710,13 +714,14 @@ class Win(Gtk.Window):
             if m not in uniq:
                 uniq.append(m)
         self.res_combo = Gtk.ComboBoxText()
-        for m in sorted(uniq, key=lambda s: (int(s.split("x")[0]), int(s.split("x")[1]))
-                        if re.match(r"^\d+x\d+$", s) else (0, 0)):
+        sorted_modes = sorted(uniq, key=lambda s: (int(s.split("x")[0]), int(s.split("x")[1]))
+                              if re.match(r"^\d+x\d+$", s) else (0, 0))
+        for m in sorted_modes:
             self.res_combo.append_text(m)
-        if cur in uniq:
-            self.res_combo.set_active(uniq.index(cur))
-        elif uniq:
-            self.res_combo.set_active(len(uniq) - 1)
+        if cur in sorted_modes:
+            self.res_combo.set_active(sorted_modes.index(cur))
+        elif sorted_modes:
+            self.res_combo.set_active(len(sorted_modes) - 1)
         c.pack_start(self.kv("分辨率（%s）" % (self.out_name or "-"), self.res_combo), False, False, 0)
 
         # 刷新率：按 xrandr 解析「每个模式各自支持的刷新率」，切分辨率时联动重建，
@@ -1179,7 +1184,7 @@ class Win(Gtk.Window):
         if not pkg or "/" in pkg:
             self.toast("找不到「%s」对应的软件包，请用软件中心卸载" % app["name"])
             return
-        dlg = Gtk.MessageDialog(transient_for=self.win, modal=True,
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
                                 message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.OK_CANCEL,
                                 text="卸载 %s？" % app["name"])
@@ -1192,7 +1197,7 @@ class Win(Gtk.Window):
                 self.toast(("卸载完成：" if r.returncode == 0 else "卸载被拒绝或失败：") + out[-150:])
             except Exception as e:
                 self.toast("卸载失败：%s" % e)
-            self.apps = self.scan_apps(); self.render_apps()
+            self.apps_data = self.scan_apps(); self.fill_apps()
         dlg.destroy()
 
     # ---------------- 健康使用设备 ----------------
@@ -1445,7 +1450,7 @@ class Win(Gtk.Window):
         self.toast("清理完成，释放约 %d MB" % freed if ok else "清理失败：" + out[:80])
 
     def empty_trash(self):
-        d = Gtk.MessageDialog(transient_for=self.win, modal=True,
+        d = Gtk.MessageDialog(transient_for=self, modal=True,
                               message_type=Gtk.MessageType.WARNING,
                               buttons=Gtk.ButtonsType.OK_CANCEL, text="清空回收站？")
         d.format_secondary_text("此操作不可撤销。")

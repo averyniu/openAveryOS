@@ -1,4 +1,4 @@
-import os, sys, importlib.util
+import os, re, sys, importlib.util
 SELF = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SELF))
 sys.path.insert(0, os.path.join(SELF, 'gi_stub'))
@@ -17,7 +17,8 @@ def load(n):
 import averylib as L
 assert L.ws_state()[1] >= 1
 apps = L.installed_apps(ttl=0) or []
-assert all('%' not in a['_exec'] for a in apps)
+# %% 是字面量 %（desktop 规范），要保留；只要求字段占位符（%f/%U/%i…）被清干净
+assert not any(re.search(r'%[fFuUdDnNickvm]', a['_exec']) for a in apps), 'Exec 里仍有占位符'
 print("   lib: apps=%d 占位符已清" % len(apps))
 A = load('avery-adapt'); h = A.hw()
 assert h.get('arch') and 'vm' in h
@@ -139,3 +140,31 @@ dpi = R('usr/local/bin/avery-dpi')
 assert 'if [ "$W" -ge 3200 ]; then XFCE_SCALE=2; DPI=96; fi' in dpi, '4K 仍是 DPI 与整数缩放双重放大'
 print("   contracts: wine/kill/uninstall/boost/firstboot/watchdog/launcher/icons/patch/dpi OK")
 
+
+# ---- v109 新增：崩溃路径 / 胶囊控制 / 占位符修复回归 ----
+assert 'L.CONF' not in st and 'transient_for=self.win' not in st and 'render_apps' not in st, \
+    '设置页仍有未定义属性崩溃路径'
+assert 'self.apps_data = self.scan_apps(); self.fill_apps()' in st, '卸载后刷新仍调用不存在的方法'
+assert 'sorted_modes.index(cur)' in st, '分辨率当前项仍按未排序下标定位'
+assert "nmcli device wifi connect '%s'" not in st, 'WLAN 连接仍把 SSID/密码拼进 shell 字符串'
+dk = R('opt/avery/avery-dock.py')
+assert 'save_json("dock.json", {"always"' not in dk, '切换常显仍整份覆盖 dock.json'
+assert 'def always(self)' in dk and 'data["autohide"] = self.autohide' in dk, \
+    '胶囊右键开关未与 autohide 统一'
+assert 'reorder_child(c, i + 1)' in dk and 'c is not self.placeholder' in dk, \
+    '窗口按钮比较仍把 placeholder 算进去，会每 3 秒全量重排'
+assert 'GLib.timeout_add(300, self.place), False)[1]' in dk, 'size-changed 仍会造出永不停的定时器'
+assert dk.count('self._monitor_geo()') >= 2, '_ensure_pos 仍在用整屏尺寸覆盖多屏定位'
+assert 'shlex.quote(os.path.expanduser("~"))' in di, '桌面主文件夹仍未展开 ~'
+cc = R('opt/avery/avery-control-center.py')
+assert '"maim", "-s", base] if region' in cc, 'maim 区域截图仍退化为全屏'
+assert 'logf.flush()' not in cc, '录屏失败仍在 flush 已关闭的日志文件'
+ai = R('opt/avery/avery-ai.py')
+assert '["xfce4-screenshooter", "-f", "-s", pics]' in ai, 'AI 截图仍把文件路径当目录传给 -s'
+assert 'hist[0].get("role") == "tool"' in ai, '长对话切点仍可能从 tool 消息开头'
+tb = R('opt/avery/avery-toolbox.py')
+assert 'xfce4-screenshooter -f -s ~/Pictures/截图-' not in tb, '工具箱截图仍把文件路径当目录'
+assert 'GenericName[zh_CN]") if lang == "zh_CN"' in R('opt/avery/averylib.py'), \
+    'GenericName 中文判断仍写错'
+assert 're.fullmatch(r"[A-Za-z0-9._-]{1,80}", pid)' in pt, 'rollback id 仍未校验'
+print("   v109: 崩溃路径/胶囊开关/分辨率/截图/长对话/补丁路径 OK")

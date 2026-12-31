@@ -388,13 +388,17 @@ class ThumbPopup(Gtk.Window):
 
 
 class Dock(Gtk.Window):
+    @property
+    def always(self):
+        """固定显示 = 未开自动隐藏。与设置页共用 dock.json 的同一个 autohide 字段。"""
+        return not getattr(self, "autohide", False)
+
     def __init__(self):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.apps = L.installed_apps()
         self.pinned_children = []
         self.win_buttons = {}
         self.launcher = None
-        self.always = L.load_json("dock.json", {}).get("always", False)
 
         self.set_decorated(False)
         self.set_skip_taskbar_hint(True)
@@ -537,7 +541,9 @@ class Dock(Gtk.Window):
         # 只有一个指针/全屏监视器；重复定时器会互相覆盖隐藏状态。
         GLib.timeout_add(250, self.pointer_watch)
         GLib.timeout_add_seconds(3, self.refresh_windows)
-        self.get_screen().connect("size-changed", lambda *a: GLib.timeout_add(300, self.place))
+        # 返回值必须是 False，否则 GLib 会把 timeout_add 的 id 当真值，变成每 300ms 永不停的重复定时器
+        self.get_screen().connect("size-changed",
+                                  lambda *a: (GLib.timeout_add(300, self.place), False)[1])
 
     # ---------------- 构建 ----------------
     def pinned(self):
@@ -699,8 +705,12 @@ class Dock(Gtk.Window):
         return True
 
     def toggle_always(self):
-        self.always = not self.always
-        L.save_json("dock.json", {"always": self.always})
+        """与设置页「固定显示」共用 autohide 字段：改状态前先读整份 JSON，保留 pinned/scale 等键。"""
+        self.autohide = not self.autohide
+        data = L.load_json("dock.json", {}) or {}
+        data["autohide"] = self.autohide
+        data.pop("always", None)   # 旧版遗留字段，避免与新状态打架
+        L.save_json("dock.json", data)
         self.visible_now = True
         self.place()
 
@@ -796,15 +806,13 @@ class Dock(Gtk.Window):
             if wid not in keep:
                 self.win_buttons.pop(wid).destroy()
                 changed = True
-        # 重排，关闭后不留空位
+        # 重排，关闭后不留空位；只比较窗口按钮（排除 placeholder / +N 按钮，否则恒不相等会每 3 秒全量重排）
         order = [self.win_buttons[w] for w in keep if w in self.win_buttons]
-        cur = self.winbox.get_children()
-        if [id(x) for x in cur] != [id(x) for x in order]:
-            for c in order:
-                self.winbox.remove(c)
+        cur = [c for c in self.winbox.get_children()
+               if c is not self.placeholder and c is not getattr(self, "more_btn", None)]
+        if cur != order:
             for i, c in enumerate(order):
-                self.winbox.pack_start(c, False, False, 0)
-                self.winbox.reorder_child(c, i)
+                self.winbox.reorder_child(c, i + 1)   # 0 号位留给 placeholder
             changed = True
         # 超过 6 个：折叠成 "+N" 二级菜单（可滑动）
         extra = max(0, len(rows) - max_btn)
@@ -1160,11 +1168,15 @@ class Dock(Gtk.Window):
         if self.overlay_suppressed:
             return True
         try:
-            W, H = self.get_screen().get_width(), self.get_screen().get_height()
-            req = self.get_preferred_size()[1]
-            w, h = max(req.width, 240), max(req.height, 60)
-            tx = max(0, (W - w) // 2)
-            ty = (H - h - 10) if self.visible_now else (H + 8)
+            # 与 _center 一致：按指针所在显示器的几何居中，不能用整屏宽高（双屏会被拽回主屏中心）
+            mx, my, W, H = self._monitor_geo()
+            alloc = self.get_allocation()
+            w, h = alloc.width, alloc.height
+            if w <= 1 or h <= 1:
+                req = self.get_preferred_size()[1]
+                w, h = max(req.width, 240), max(req.height, 60)
+            tx = mx + max(0, (W - w) // 2)
+            ty = (my + H - h - 10) if self.visible_now else (my + H + 8)
             pos = self.get_position()
             if pos != (tx, ty):
                 self.move(tx, ty)

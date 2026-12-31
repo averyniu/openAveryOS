@@ -708,7 +708,14 @@ class App(Gtk.Window):
             cfg = L.ai_config()
             self.cfg = cfg
             rounds = int(cfg.get("max_rounds", MAX_ROUNDS_DEFAULT) or MAX_ROUNDS_DEFAULT)
-            msgs = [{"role": "system", "content": SYS_PROMPT}] + self.history[-30:]
+            hist = self.history[-30:]
+            # 切点可能落在 assistant(tool_calls) 与其 tool 响应之间：开头孤立的 tool / 半截 tool_calls
+            # 会让 OpenAI 兼容接口直接 400（messages with role 'tool' must be a response...），
+            # 且之后该会话每条消息都失败，必须丢掉（v109 修）
+            while hist and (hist[0].get("role") == "tool"
+                            or (hist[0].get("role") == "assistant" and hist[0].get("tool_calls"))):
+                hist = hist[1:]
+            msgs = [{"role": "system", "content": SYS_PROMPT}] + hist
             last_sig, repeat = None, 0
             for _ in range(rounds):
                 if self.cancel:
@@ -1090,19 +1097,30 @@ class App(Gtk.Window):
         if name == "screenshot":
             pics = (L.run("xdg-user-dir PICTURES 2>/dev/null") or "").strip() \
                    or os.path.expanduser("~/Pictures")
-            p = os.path.join(pics, "截图-%s.png" % time.strftime("%m%d-%H%M%S"))
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            # 路径走参数数组，不拼 shell；截图进程可能异步写盘，所以按"文件真的出现"判定成功，
-            # 旧版不看结果就回"已保存"，用户找不到文件（v107 修）
+            os.makedirs(pics, exist_ok=True)
+            before = set(os.listdir(pics))
+            # xfce4-screenshooter 的 -s 是「保存目录」，不是文件路径，文件名由它自己生成；
+            # 旧版把完整文件路径当目录传，工具生成不了目标文件，永远报"截图失败"（v109 修）
             try:
-                r = subprocess.run(["xfce4-screenshooter", "-f", "-s", p],
+                r = subprocess.run(["xfce4-screenshooter", "-f", "-s", pics],
                                    capture_output=True, text=True, timeout=20)
             except Exception as e:
                 return "截图失败：%s" % e
+            found = ""
             for _ in range(20):
-                if os.path.exists(p) and os.path.getsize(p) > 1024:
-                    return "截图已保存：%s" % p
+                try:
+                    new = [f for f in os.listdir(pics)
+                           if f not in before and f.lower().endswith((".png", ".jpg", ".jpeg"))
+                           and os.path.getsize(os.path.join(pics, f)) > 1024]
+                except OSError:
+                    new = []
+                if new:
+                    new.sort(key=lambda f: os.path.getmtime(os.path.join(pics, f)))
+                    found = os.path.join(pics, new[-1])
+                    break
                 time.sleep(0.1)
+            if found:
+                return "截图已保存：%s" % found
             return "截图失败：没有生成文件（退出码 %d，%s）" % (
                 r.returncode, (r.stderr or r.stdout or '')[:200])
         if name == "mouse_click":

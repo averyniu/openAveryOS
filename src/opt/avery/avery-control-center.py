@@ -291,7 +291,6 @@ def _screenrec_unlocked():
     if p.poll() is not None:
         # 起不来要说清楚原因，不能让按钮点了没动静
         try:
-            logf.flush()
             lines = open(logpath, encoding="utf-8", errors="replace").read().strip().splitlines()
             err = lines[-1] if lines else ""
         except Exception:
@@ -406,7 +405,7 @@ def shot(region=False):
     elif which("scrot") and not region:
         argv = ["scrot", base]
     elif which("maim"):
-        argv = ["maim", base]
+        argv = ["maim", "-s", base] if region else ["maim", base]
     elif which("xfce4-screenshooter"):
         argv = ["xfce4-screenshooter", "-r" if region else "-f", "-s", outdir]
     else:

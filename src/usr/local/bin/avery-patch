@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,14 @@ def read_version():
 
 def is_root():
     return os.geteuid() == 0
+
+
+def safe_pid(pid):
+    """补丁 id 会拼进 STATE 下的目录名，必须挡住 ../ 之类路径穿越（v109 修）。"""
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", pid) \
+            or pid in (".", ".."):
+        die("补丁 id 不合法：%s" % pid)
+    return pid
 
 
 def load_pkg(path):
@@ -141,7 +150,7 @@ def cmd_apply(args):
     if not is_root():
         die("请用 sudo 运行：sudo avery-patch apply %s" % args.package)
     tmp, m = load_pkg(args.package)
-    pid = m.get("id") or time.strftime("%Y%m%d-%H%M%S")
+    pid = safe_pid(m.get("id") or time.strftime("%Y%m%d-%H%M%S"))
     verify_payload(tmp, m)
 
     store = os.path.join(STATE, pid)
@@ -219,19 +228,31 @@ def cmd_rollback(args):
     if pid in ("last", "上次"):
         try:
             with open(os.path.join(STATE, "last")) as f:
-                pid = f.read().strip()
+                pid = safe_pid(f.read().strip())
         except OSError:
             die("没有可回滚的补丁")
+    else:
+        pid = safe_pid(pid)
     store = os.path.join(STATE, pid)
     rec_path = os.path.join(store, "record.json")
     if not os.path.isfile(rec_path):
         die("找不到补丁记录：%s" % pid)
     with open(rec_path, encoding="utf-8") as f:
         r = json.load(f)
+    real_store = os.path.realpath(store)
     for item in r.get("files", []):
-        dst = item["path"]
+        # record 被篡改时也不能越界：目标必须是绝对路径且无 ..；
+        # 备份文件必须位于本次补丁的备份目录内（v109 修）
+        dst = str(item.get("path", ""))
+        if not dst.startswith("/") or ".." in dst.split("/"):
+            print("  ! 跳过非法目标路径：%s" % dst)
+            continue
         if item.get("existed") and item.get("backup"):
-            shutil.copy2(item["backup"], dst)
+            bak = os.path.realpath(str(item["backup"]))
+            if not bak.startswith(real_store + os.sep) or not os.path.isfile(bak):
+                print("  ! 跳过备份不在补丁目录内的条目：%s" % dst)
+                continue
+            shutil.copy2(bak, dst)
             print("  ← 还原 %s" % dst)
         elif os.path.exists(dst):
             os.remove(dst)
