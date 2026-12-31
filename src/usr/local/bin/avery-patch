@@ -176,10 +176,11 @@ def cmd_apply(args):
             os.chmod(dst, int(mode, 8))
         rec["new_sha256"] = sha256(dst)
         record["files"].append(rec)
+        # 每改完一个文件就把记录落盘：中途磁盘满/断电时，已改的文件仍有备份和记录，
+        # 否则 record.json 永远写不出来，rollback 找不到这批文件（v107 修）
+        with open(os.path.join(store, "record.json"), "w", encoding="utf-8") as f:
+            json.dump(record, f, ensure_ascii=False, indent=1)
         print("  → %s" % dst)
-
-    with open(os.path.join(store, "record.json"), "w", encoding="utf-8") as f:
-        json.dump(record, f, ensure_ascii=False, indent=1)
     with open(os.path.join(STATE, "last"), "w") as f:
         f.write(pid)
 

@@ -382,7 +382,12 @@ class Launcher(Gtk.Window):
                 os.unlink(CMD_FILE)
             except Exception:
                 pass
-            self.toggle()
+            # 胶囊搜索会同时写 QFILE：这时必须是"打开并预填"，不能 toggle。
+            # 旧行为是启动了正在显示的启动器反而被关掉（v107 修）。
+            if os.path.exists(QFILE):
+                self.show_me()
+            else:
+                self.toggle()
         # 点到外面就收起
         if self.visible:
             try:

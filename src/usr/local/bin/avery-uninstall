@@ -8,7 +8,7 @@ list=$(mktemp)
 # 手动安装（非系统基础包）的软件
 apt-mark showmanual 2>/dev/null | while read -r p; do
   case "$p" in
-    ubuntu-*|linux-*|systemd*|grub*|xorg*|xfce4*|lightdm*|dbus*|apt*|dpkg*|bash|coreutils|python3-minimal|casper*) continue ;;
+    ubuntu-*|linux-*|systemd*|grub*|xorg*|xfce4*|lightdm*|dbus*|apt*|dpkg*|bash|coreutils|python3-minimal|casper*|avery-*|openAveryOS*) continue ;;
   esac
   section=$(dpkg-query -W -f='${Section}' "$p" 2>/dev/null)
   size=$(dpkg-query -W -f='${Installed-Size}' "$p" 2>/dev/null)
@@ -40,5 +40,18 @@ if echo "$dry" | grep -qE '^(Remv|Purg) (xfce4|xfdesktop4|xorg|xserver-xorg|ligh
   zenity --error --width=460 --title="卸载已取消"     --text="这次卸载会连带删掉桌面或系统组件，已阻止。\n\n可以用「应用权限」或手动 dpkg 处理单个文件。" 2>/dev/null
   exit 1
 fi
-( sudo -n apt-get purge -y $pkgs 2>&1 | tail -20 ) | zenity --text-info --title="卸载中…" --width=700 --height=380
-zenity --info --title="完成" --text="已卸载：$pkgs" --width=420
+# 真实结果判定：过去不管 purge 成功失败都弹"完成"，用户以为卸掉了其实没动
+out=$(mktemp)
+if sudo -n apt-get purge -y $pkgs > "$out" 2>&1; then
+  rc=0
+else
+  rc=$?
+fi
+tail -20 "$out" | zenity --text-info --title="卸载过程" --width=700 --height=380 2>/dev/null
+if [ "$rc" -eq 0 ]; then
+  zenity --info --title="完成" --text="已卸载：$pkgs" --width=420
+else
+  zenity --error --title="卸载失败（退出码 $rc）" --width=520 \
+    --text="没有卸载成功，软件还在。\n\n常见原因：需要免密 sudo 而当前没有，或网络不可用。\n详情见上一步输出的最后几行。"
+fi
+rm -f "$out"

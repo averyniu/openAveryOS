@@ -43,6 +43,16 @@ def stamp():
     return time.strftime("%Y-%m-%d")
 
 
+def idle_ms():
+    """全系统空闲毫秒数（xprintidle）。只看鼠标位置的话，
+    纯键盘办公会被当成"没在用电"进而停止计时（v107 修）。"""
+    out = sh("xprintidle 2>/dev/null")
+    try:
+        return int(out.strip())
+    except Exception:
+        return None
+
+
 def sample():
     loc = sh("xdotool getmouselocation --shell 2>/dev/null")
     win = sh("xdotool getactivewindow 2>/dev/null")
@@ -95,6 +105,17 @@ def daemon():
         d = load()
         today = stamp()
         d.setdefault(today, 0)
+        im = idle_ms()
+        if im is not None and im < 60000:
+            # 一分钟内有键鼠输入，就算在使用（不论窗口/鼠标是否变化）
+            d[today] += TICK
+            last = cur
+            idle = 0
+            for k in sorted(d)[:-60]:
+                d.pop(k, None)
+            save(d)
+            remind_check(d)
+            continue
         if cur != last:
             d[today] += TICK
             last = cur

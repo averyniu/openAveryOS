@@ -5,15 +5,33 @@
 # 加速引擎图形面板
 cur=$( [ -f /var/lib/avery/boost.state ] && cat /var/lib/avery/boost.state || echo balanced )
 info=$(avery-boost status 2>/dev/null)
+# 当前档位默认选中：旧版全是 FALSE，用户直接按回车会拿到空值
+sel_b=false; sel_f=false; sel_m=false
+case "$cur" in fast) sel_f=true ;; max) sel_m=true ;; *) sel_b=true ;; esac
 choice=$(zenity --list --radiolist --title="加速引擎 · 疾风 Gale" --width=700 --height=460 \
   --text="<b>当前档位：$cur</b>\n\n$info" \
   --column="选择" --column="档位" --column="说明" \
-  FALSE "balanced" "均衡（默认）：省电稳定，适合日常办公" \
-  FALSE "fast" "快速：内存回收更积极，开机与切换更快" \
-  FALSE "max" "极致：给老机器/虚拟机榨性能，散热风扇会更积极" \
+  $sel_b "balanced" "均衡（默认）：省电稳定，适合日常办公" \
+  $sel_f "fast" "快速：内存回收更积极，开机与切换更快" \
+  $sel_m "max" "极致：给老机器/虚拟机榨性能，散热风扇会更积极" \
   FALSE "revert" "恢复系统默认内核参数" 2>/dev/null) || exit 0
+[ -z "${choice:-}" ] && exit 0
+rc=1
 case "$choice" in
-  balanced|fast|max) pkexec sh -c "avery-boost $choice" 2>/dev/null || sudo -n avery-boost "$choice" ;;
-  revert) sudo -n avery-boost revert ;;
+  balanced|fast|max|revert) ;;
+  *) exit 0 ;;
 esac
-zenity --info --title="加速引擎" --text="已执行：$choice\n\n$(avery-boost status 2>/dev/null)" --width=520
+# 免密 sudo 优先（静默）；没有就走 pkexec 让桌面弹出认证框，别直接失败
+if sudo -n true >/dev/null 2>&1; then
+  sudo -n avery-boost "$choice" >/dev/null 2>&1; rc=$?
+elif command -v pkexec >/dev/null 2>&1; then
+  pkexec avery-boost "$choice" >/dev/null 2>&1; rc=$?
+else
+  rc=1
+fi
+if [ "$rc" -eq 0 ]; then
+  zenity --info --title="加速引擎" --text="已切换到：$choice\n\n$(avery-boost status 2>/dev/null)" --width=520
+else
+  zenity --error --title="加速引擎未切换（退出码 $rc）" --width=520 \
+    --text="档位没有改变，当前仍是：$(cat /var/lib/avery/boost.state 2>/dev/null || echo 未知)\n\n这台机器需要免密 sudo（或管理员密码）才能改内核参数。"
+fi

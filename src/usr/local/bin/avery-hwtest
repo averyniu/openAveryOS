@@ -64,6 +64,13 @@ add "网络：$(ip -br addr 2>/dev/null | grep -v '^lo' | tr '\n' '|')"
 
 echo "$R"
 if [ "$1" = "--gui" ]; then
-  printf '%s' "$R" > /tmp/avery-hwtest.txt
-  (command -v zenity >/dev/null && zenity --text-info --title="Avery 硬件体检" --width=760 --height=560 --filename=/tmp/avery-hwtest.txt) 2>/dev/null &
+  # 每进程一个文件：多人/多次点击不会互相覆盖，也不会把上一个人的报告读出来
+  T=$(mktemp /tmp/avery-hwtest.XXXXXX.txt)
+  printf '%s' "$R" > "$T"
+  if ! command -v zenity >/dev/null 2>&1; then
+    echo "zenity 未安装，报告已输出到终端和 $T"
+    exit 0
+  fi
+  zenity --text-info --title="Avery 硬件体检" --width=760 --height=560 --filename="$T" 2>/dev/null
+  rm -f "$T"
 fi

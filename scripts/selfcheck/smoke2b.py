@@ -106,3 +106,36 @@ assert stat.S_IMODE(os.stat(pf).st_mode) == 0o600, '口令文件权限不是 060
 assert open(pf).read().strip() == 's3cret'
 os.unlink(pf)
 print("   toolbox: gpg 口令文件 0600 OK")
+
+# ---- v108 新增：跨模块一致性 / 诚实性契约 ----
+def R(rel):
+    return open(os.path.join(ROOT, 'src', rel), encoding='utf-8').read()
+
+# 桌面图标开关必须写/读同一个配置文件，否则设置里的开关就是假的
+wine = R('usr/local/bin/avery-wine')
+assert '${WINEPREFIX:-$HOME/.wine}' in wine, 'wine 启动器还不认用户自己的 WINEPREFIX'
+assert 'WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}' in wine, 'wine overrides 仍是拼接在等号后的非法值'
+kill = R('usr/local/bin/avery-kill')
+assert '无法结束' in kill, 'kill 在权限不足时仍会报“已结束”'
+un = R('usr/local/bin/avery-uninstall')
+assert 'avery-*' in un and '"$rc" -eq 0' in un.replace("'", '"'), '卸载仍不看真实退出码'
+bg = R('usr/local/bin/avery-boost-gui')
+assert 'sel_b=true' in bg and '未切换' in bg, '加速面板仍会默认空选/报假成功'
+fb = R('usr/local/bin/avery-firstboot')
+assert 'visudo -c -f' in fb, '首启写 sudoers 前没有语法校验'
+wd = R('usr/local/bin/avery-watchdog')
+assert 'flock -n 9' in wd and 'avery-launcher' not in wd.split('say "')[-1], '看门狗没做单实例或还在常驻启动器'
+la = R('opt/avery/avery-launcher.py')
+assert 'if os.path.exists(QFILE):\n                self.show_me()' in la, '带关键词唤起仍会被 toggle 关掉'
+di = R('opt/avery/avery-desktop-icons.py')
+st = R('opt/avery/avery-settings.py')
+assert 'desktop.json' in di and 'desktop.json' in st, '桌面图标开关两端用的不是同一个配置文件'
+assert '_desk_sig = None' not in di, '图标重建签名被重置，会每 2 秒重建一次'
+pt = R('usr/local/bin/avery-patch')
+assert 'record.json' in pt and 'json.dump(record' in pt, '补丁记录没逐文件落盘，半途失败无法回滚'
+mod = R('usr/local/bin/avery-model')
+assert '用法：avery-model rm' in mod, 'avery-model rm 缺参数时不报用法'
+dpi = R('usr/local/bin/avery-dpi')
+assert 'if [ "$W" -ge 3200 ]; then XFCE_SCALE=2; DPI=96; fi' in dpi, '4K 仍是 DPI 与整数缩放双重放大'
+print("   contracts: wine/kill/uninstall/boost/firstboot/watchdog/launcher/icons/patch/dpi OK")
+

@@ -6,11 +6,23 @@ set -e
 STAMP=/var/lib/avery/.firstboot
 mkdir -p /var/lib/avery
 # 1) sudo 免密（仅本机日常管理用，不改变对外权限模型）
-cat > /etc/sudoers.d/50-avery <<'S'
+# 写进去之前先校验语法：一个坏掉的 drop-in 会让全系统 sudo 都不可用，
+# 那台机器就再也提不了权（旧版是直接 cat > 覆盖，没有这一步）。
+TMP_SUDO=$(mktemp)
+cat > "$TMP_SUDO" <<'S'
 avery ALL=(ALL) NOPASSWD: ALL
 Defaults:avery !requiretty
 S
-chmod 440 /etc/sudoers.d/50-avery
+chmod 440 "$TMP_SUDO"
+if [ ! -f /etc/sudoers.d/50-avery ] || ! cmp -s "$TMP_SUDO" /etc/sudoers.d/50-avery; then
+  if visudo -c -f "$TMP_SUDO" >/dev/null 2>&1; then
+    install -m 440 -o root -g root "$TMP_SUDO" /etc/sudoers.d/50-avery
+  else
+    echo "[firstboot] sudoers 规则语法校验失败，未写入（保留原配置）" >&2
+    echo "[firstboot] 首次开机会没有免密 sudo，可在终端手动执行：sudo visudo -f /etc/sudoers.d/50-avery" >&2
+  fi
+fi
+rm -f "$TMP_SUDO"
 # 2) 首次开机：清空 avery 密码（默认不设密码；用户可在「设置 → 账户」里自己设，设了就要求输入）
 if [ ! -f "$STAMP" ]; then
     passwd -d avery >/dev/null 2>&1 || true

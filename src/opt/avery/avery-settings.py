@@ -627,16 +627,15 @@ class Win(Gtk.Window):
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("桌面图标")
-        for label, fname in [("此电脑", "此电脑.desktop"),
-                             ("文件系统", "文件系统.desktop"),
-                             ("回收站", "回收站.desktop")]:
-            p = os.path.expanduser("~/Desktop/" + fname)
-            on = os.path.exists(p)
-            c3.pack_start(self.switch(label, on,
-                                      lambda v, f=fname: self.toggle_desktop_icon(v, f)),
+        # 这里列的就是自研桌面层真正画的那几个图标（旧版列"此电脑"，桌面层根本不画它，
+        # 开关按了也没反应，属于假开关）。
+        hide = self.desktop_hidden()
+        for label in ("回收站", "文件系统", "主文件夹", "工具箱", "系统设置", "AI 助手"):
+            c3.pack_start(self.switch(label, label not in hide,
+                                      lambda v, k=label: self.toggle_desktop_icon(v, k)),
                           False, False, 0)
-        c3.pack_start(self.info("桌面图标是 ~/Desktop 下的 .desktop 文件，"
-                                "关掉只是隐藏，不会删除。"), False, False, 0)
+        c3.pack_start(self.info("桌面图标由自研桌面层绘制，改动立即生效；"
+                                "关掉只是不显示，不会删除任何文件。"), False, False, 0)
         box.pack_start(c3, False, False, 0)
         return box
 
@@ -663,21 +662,33 @@ class Win(Gtk.Window):
             ok = xfset("xsettings", "/Net/IconThemeName", ic) and ok
         self.toast("主题已应用" if ok else "主题写入失败，请检查 xfconf 服务")
 
-    def toggle_trash(self, on):
-        sh("xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash "
-           "-n -t bool -s %s" % ("true" if on else "false"))
-        sh("xfdesktop --reload")
+    DESK = os.path.expanduser("~/.config/avery/desktop.json")
 
-    def toggle_desktop_icon(self, on, fname):
-        p = os.path.expanduser("~/Desktop/" + fname)
-        h = p + ".hidden"
+    def desktop_hidden(self):
+        try:
+            return set(json.load(open(self.DESK, encoding="utf-8")).get("hide") or [])
+        except Exception:
+            return set()
+
+    def toggle_trash(self, on):
+        # 回收站图标现在归桌面层的配置管；这个旧入口只做转发，避免两套开关打架
+        self.toggle_desktop_icon(on, "回收站")
+
+    def toggle_desktop_icon(self, on, key):
+        hide = self.desktop_hidden()
         if on:
-            if os.path.exists(h):
-                os.replace(h, p)
+            hide.discard(key)
         else:
-            if os.path.exists(p):
-                os.replace(p, h)
-        sh("xfdesktop --reload")
+            hide.add(key)
+        try:
+            os.makedirs(os.path.dirname(self.DESK), exist_ok=True)
+            tmp = self.DESK + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"hide": sorted(hide)}, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.DESK)
+            self.toast(("✓ 已显示 " if on else "✓ 已隐藏 ") + key)
+        except Exception as e:
+            self.toast("✗ 桌面图标设置写入失败：%s" % e)
 
     def page_display(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)

@@ -9,6 +9,7 @@
 #   结果是壁纸丢失、桌面图标消失，且会反复崩溃刷日志。既然本系统本来就要自研桌面，
 #   这里直接自己画一层：一个 keep_below 的全屏窗口，底下铺壁纸，左侧摆图标。
 #   胶囊 Dock 自带 always-on-top，会盖在这层之上，层级天然正确。
+import json
 import os
 import shlex
 import subprocess
@@ -24,6 +25,9 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 WALL = "/usr/share/backgrounds/avery-wallpaper.png"
 CUSTOM_WALL = os.path.expanduser("~/.config/avery/custom-wallpaper")
 PROFILE_WALL = os.path.expanduser("~/.config/avery/profile-wallpaper")
+# 桌面图标开关（设置 → 桌面和个性化）。以前设置页只改 ~/Desktop 里的 .desktop，
+# 而这层画的是固定清单，所以开关按了等于没按（v107 修）。
+DESK_CFG = os.path.expanduser("~/.config/avery/desktop.json")
 ICON = 52
 COL_W = 104
 TOP = 24
@@ -41,6 +45,17 @@ ITEMS = [
 
 def log(msg):
     print("[desktop-icons] %s" % msg, flush=True)
+
+
+def hidden_items():
+    """返回要隐藏的图标名集合；文件坏掉就当没配过，绝不因为配置坏了不出图标。"""
+    try:
+        with open(DESK_CFG, encoding="utf-8") as f:
+            cfg = json.load(f)
+        hide = cfg.get("hide") or []
+        return set(x for x in hide if isinstance(x, str))
+    except Exception:
+        return set()
 
 
 def find_icon(name):
@@ -89,10 +104,23 @@ class Desktop(Gtk.Window):
         self.set_app_paintable(True)
         self.connect("draw", self.on_draw)
         self.connect("destroy", Gtk.main_quit)
-        self.icons = self.build_icons()
+        self.box = Gtk.Fixed()
+        self.add(self.box)
+        self.build_icons()
         self._wall_key = None
         self._wall_scaled = None
         self._wall_sig = None
+
+    def cfg_changed(self):
+        try:
+            st = os.stat(DESK_CFG)
+            sig = (st.st_mtime_ns, st.st_size)
+        except Exception:
+            sig = (0, 0)
+        if sig != getattr(self, "_desk_sig", None):
+            self._desk_sig = sig
+            self.build_icons()
+        return True
 
     def wallpaper_changed(self):
         path = current_wallpaper()
@@ -109,10 +137,14 @@ class Desktop(Gtk.Window):
         return True
 
     def build_icons(self):
-        box = Gtk.Fixed()
-        self.add(box)
+        box = self.box
+        for ch in box.get_children():
+            ch.destroy()
+        hide = hidden_items()
         y = TOP
         for label, icon_name, cmd in ITEMS:
+            if label in hide:
+                continue
             btn = Gtk.Button()
             btn.set_relief(Gtk.ReliefStyle.NONE)
             btn.set_size_request(COL_W - 16, ICON + 34)
@@ -132,6 +164,7 @@ class Desktop(Gtk.Window):
             btn.connect("clicked", lambda _b, c=cmd: open_app(c))
             box.put(btn, 12, y)
             y += ICON + 46
+        box.show_all()
         return box
 
     def on_draw(self, widget, cr):
@@ -175,6 +208,7 @@ def main():
     GLib.timeout_add(800, lambda: (win.resize(screen.get_width(),
                                                screen.get_height()), False)[1])
     GLib.timeout_add_seconds(2, win.wallpaper_changed)
+    GLib.timeout_add_seconds(2, win.cfg_changed)
     Gtk.main()
 
 

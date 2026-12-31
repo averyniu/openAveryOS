@@ -18,7 +18,12 @@ export GTK_IM_MODULE=fcitx
 export QT_IM_MODULE=fcitx
 export XMODIFIERS=@im=fcitx
 export SDL_IM_MODULE=fcitx
-export GTK_THEME=Greybird
+# 主题不要在这里写死：GTK_THEME 环境变量的优先级高于 xsettings，
+# 写死 Greybird 会让"设置 → 主题"改了没反应（旧版的真实症状）。这里只兜底：
+# 用户没选过主题（xsettings 里没有值）才用系统默认。
+_th=$(xfconf-query -c xsettings -p /Net/ThemeName 2>/dev/null || true)
+[ -n "$_th" ] || export GTK_THEME=Greybird
+unset _th
 
 # 提前拉起输入法，避免首个输入框抢不到焦点（老版本"API Key 打不进字"的根因）
 if command -v fcitx5 >/dev/null 2>&1; then

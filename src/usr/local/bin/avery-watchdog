@@ -11,6 +11,12 @@ mkdir -p "$HOME/.cache" 2>/dev/null
 
 say() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
 
+# 单实例：自启和 avery-desktop-start 都可能拉一次，两个循环会互相抢着重启组件
+exec 9>"$HOME/.cache/avery-watchdog.lock" 2>/dev/null || true
+if command -v flock >/dev/null 2>&1; then
+  flock -n 9 || { echo "[watchdog] 已有实例在跑，本实例退出"; exit 0; }
+fi
+
 # 只记最近 200 行，别把磁盘写爆
 trim() { [ -f "$LOG" ] && tail -200 "$LOG" > "$LOG.t" && mv "$LOG.t" "$LOG"; }
 
@@ -45,10 +51,8 @@ while true; do
       (setsid /usr/local/bin/avery-dock-run >/dev/null 2>&1 &) || true
   fi
 
-  if ! pgrep -f '[a]very-launcher\.py' >/dev/null 2>&1; then
-    say "launcher 不在，重启"
-    (nohup avery-launcher >/dev/null 2>&1 &) || true
-  fi
+  # 启动器（launcher）故意不守：它自己会在被调用时拉起常驻进程（ensure_daemon）。
+  # 守夜人无条件把它常驻，等于白吃一份 GTK 内存（虚拟机里尤其明显）。（v107 改）
 
   trim
 done

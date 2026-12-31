@@ -58,6 +58,12 @@ kill -TERM "$pid" 2>/dev/null
 sleep 1
 if kill -0 "$pid" 2>/dev/null; then
   kill -KILL "$pid" 2>/dev/null
+  sleep 0.3
+  if kill -0 "$pid" 2>/dev/null; then
+    # 进程属于别的用户或已是僵尸：不能报"已结束"
+    notify-send "Avery 任务管理器" "无法结束 $name（PID $pid）：权限不足或进程已卡死，可先试任务管理器重启"
+    exit 1
+  fi
   notify-send "Avery 任务管理器" "已强制结束 $name（PID $pid）"
 else
   notify-send "Avery 任务管理器" "已结束 $name（PID $pid）"
