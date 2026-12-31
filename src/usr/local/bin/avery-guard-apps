@@ -7,6 +7,11 @@ set +e
 SRC=/usr/share/applications
 BAK=/usr/share/avery/apps-backup
 mkdir -p "$BAK" 2>/dev/null || sudo -n mkdir -p "$BAK" 2>/dev/null
+if [ ! -w "$BAK" ]; then
+  echo "[guard] 备份目录不可写（$BAK），系统应用保护未生效；请以 root 运行一次或配置免密 sudo"
+  notify-send "系统应用保护未生效" "没有写入 $BAK 的权限，误删应用入口后不会被自动恢复" 2>/dev/null
+  exit 1
+fi
 # 需要保护的清单：openAveryOS 自带应用 + 开机预置的开源软件
 LIST="avery-ai.desktop avery-forge.desktop avery-whiteboard.desktop avery-settings.desktop
 avery-toolbox.desktop avery-control-center.desktop avery-quickmenu.desktop
@@ -30,6 +35,15 @@ for f in $LIST; do
     changed=$((changed+1))
   fi
 done
-[ "$changed" -gt 0 ] && notify-send "系统应用已恢复" "$changed 个入口被改动，已自动还原" 2>/dev/null
+# 恢复失败要在界面上说出来，不能让用户以为"保护生效了"（v106 修）
+if [ "$changed" -gt 0 ]; then
+  miss=0
+  for f in $LIST; do [ -f "$SRC/$f" ] || miss=$((miss+1)); done
+  if [ "$miss" -gt 0 ]; then
+    notify-send "部分应用入口未能恢复" "$miss 个入口仍缺失，可能没有写入 /usr/share/applications 的权限" 2>/dev/null
+  else
+    notify-send "系统应用已恢复" "$changed 个入口被改动，已自动还原" 2>/dev/null
+  fi
+fi
 echo "[guard] restored=$changed"
 exit 0

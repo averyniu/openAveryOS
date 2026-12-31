@@ -6,9 +6,15 @@ export DISPLAY="${DISPLAY:-:0}"
 mkdir -p "$HOME/.local/share/avery" 2>/dev/null
 LOG1="$HOME/.local/share/avery/dock.log"
 LOG2=/tmp/avery-dock.log
+# 单实例锁：多个自启入口同时拉起会各跑一个循环，结果开两份胶囊（v106 修）
+exec 9>/tmp/avery-dock-run.lock
+if ! flock -n 9; then
+    echo "[$(date +%H:%M:%S)] dock-run already running, exit" >>"$LOG2" 2>>"$LOG2"
+    exit 0
+fi
 echo "[$(date +%H:%M:%S)] dock-run start DISPLAY=$DISPLAY" >>"$LOG2" 2>>"$LOG2"
 for i in $(seq 1 8); do
-    if ! pgrep -f "avery-dock.py" >/dev/null 2>&1; then
+    if ! pgrep -f "[a]very-dock\.py" >/dev/null 2>&1; then
         python3 /opt/avery/avery-dock.py >>"$LOG1" 2>>"$LOG1" &
         echo "[$(date +%H:%M:%S)] spawn dock pid=$!" >>"$LOG2" 2>>"$LOG2"
     fi
@@ -16,7 +22,7 @@ for i in $(seq 1 8); do
 done
 # 之后转入低频守候（会话结束自然退出）
 while pgrep -x xfwm4 >/dev/null 2>&1; do
-    if ! pgrep -f "avery-dock.py" >/dev/null 2>&1; then
+    if ! pgrep -f "[a]very-dock\.py" >/dev/null 2>&1; then
         python3 /opt/avery/avery-dock.py >>"$LOG1" 2>>"$LOG1" &
         echo "[$(date +%H:%M:%S)] respawn dock" >>"$LOG2" 2>>"$LOG2"
     fi
