@@ -1,11 +1,14 @@
-import os, sys, glob, importlib.util, traceback
-sys.path.insert(0, 'work/gi_stub')
-sys.path.insert(0, 'openAveryOS/src/opt/avery')
+"""无桌面导入冒烟：用最小 gi 桩把 28 个面板逐个 import，验证模块级代码能跑。"""
+import os, sys, glob, importlib.util
+SELF = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(SELF))
+sys.path.insert(0, os.path.join(SELF, 'gi_stub'))
+sys.path.insert(0, os.path.join(ROOT, 'src', 'opt', 'avery'))
 os.environ.setdefault('DISPLAY', ':0')
 os.environ.setdefault('HOME', '/tmp/smokehome')
 os.makedirs('/tmp/smokehome', exist_ok=True)
 ok, bad = [], []
-for p in sorted(glob.glob('openAveryOS/src/opt/avery/*.py')):
+for p in sorted(glob.glob(os.path.join(ROOT, 'src', 'opt', 'avery', '*.py'))):
     name = os.path.basename(p)[:-3].replace('-', '_')
     spec = importlib.util.spec_from_file_location(name, p)
     m = importlib.util.module_from_spec(spec)
