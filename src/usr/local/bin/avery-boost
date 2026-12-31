@@ -34,6 +34,13 @@ apply_sysctl() {
   add kernel.sched_autogroup_enabled 1
   add net.core.somaxconn 1024
   add net.ipv4.tcp_fastopen 3
+  # 先记原始值：revert 时按原值还原，而不是硬编码 60/100 覆盖别人的设置（v106 修）
+  ORIG=/var/lib/avery/boost-orig.conf
+  : > "$ORIG" 2>/dev/null || true
+  printf "%b" "$keep" | awk -F' = ' '{print $1}' | while read -r k; do
+    f="/proc/sys/$(echo "$k" | tr '.' '/')"
+    [ -r "$f" ] && echo "$k=$(cat "$f")" >> "$ORIG"
+  done
   { echo "# Avery OS 加速引擎 疾风 Gale —— 由 avery-boost 生成，可删"; printf "%b" "$keep"; } > "$SYS"
   sysctl -p "$SYS" >/dev/null 2>&1
   # 磁盘调度：SSD/NVMe 用 none，机械盘用 mq-deadline
@@ -69,7 +76,15 @@ case "$MODE" in
   revert)
     need_root revert
     rm -f "$SYS" "$STATE"
-    sysctl -w vm.swappiness=60 vm.vfs_cache_pressure=100 >/dev/null 2>&1
+    # 回滚必须连 udev 调度规则一起撤，否则重启后还在强制改调度器（v106 修）
+    rm -f /etc/udev/rules.d/60-avery-iosched.rules
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    if [ -f /var/lib/avery/boost-orig.conf ]; then
+      while IFS='=' read -r k v; do [ -n "$k" ] && sysctl -w "$k=$v" >/dev/null 2>&1; done < /var/lib/avery/boost-orig.conf
+      rm -f /var/lib/avery/boost-orig.conf
+    else
+      sysctl -w vm.swappiness=60 vm.vfs_cache_pressure=100 >/dev/null 2>&1
+    fi
     echo "✓ 已恢复系统默认内核参数（服务屏蔽不受影响，可用 avery-boost unblock 恢复）"
     ;;
   unblock)

@@ -3,8 +3,10 @@
 """openAveryOS 兼容层安装器：Windows 程序（Wine）与安卓应用（Waydroid）。
 
 设计取舍（如实说明）：
-- 镜像默认**不预装** Wine / Waydroid：两者合计 600MB 以上，且 Waydroid 需要额外的
-  Android 镜像（~1GB）与内核 binder 支持，预装会拖慢开机、增大 ISO。
+- 镜像**已带 wine64/wine32 运行库**（apt 里能看到 wine 相关包），但 Wine 前缀未初始化、
+  Windows 字体未装，直接 `wine notepad` 会在虚拟机里报 rpcss 0x80004002 并弹方块字；
+  首次使用请走「Wine 兼容层」或 `avery-wine` 初始化。Waydroid 不预装
+  （需要额外 Android 镜像 ~1GB 与内核 binder）。
 - 本安装器在**联网**时一键完成安装与初始化；装完后应用菜单会出现对应入口。
 - 安装过程在终端里可见（apt / waydroid init 需要交互输出），失败会保留错误信息。
 """
@@ -25,6 +27,24 @@ def has(cmd):
     return shutil.which(cmd) is not None
 
 
+def wine_status():
+    """三态描述。旧版只判断命令是否存在，于是"装了但用不了"也显示"已安装"（v106 修）"""
+    if not (has("avery-wine") or has("wine")):
+        return "未安装"
+    try:
+        import json as _json
+        caps = _json.load(open(os.path.expanduser("~/.config/avery/capabilities.json"),
+                               encoding="utf-8"))
+        st = (caps.get("features", {}).get("wine_exe", {}) or {}).get("state")
+    except Exception:
+        st = None
+    if st == "limited":
+        return "已安装 · 当前为虚拟机环境，Wine 能力受限，建议真机使用"
+    if os.path.isdir(os.path.expanduser("~/.wine")):
+        return "已安装 · 前缀已初始化"
+    return "已安装 · 前缀未初始化，首次使用请先跑 avery-wine"
+
+
 def run_in_term(title, script):
     """在终端窗口里执行脚本，让用户看到真实安装输出。"""
     if not TERM:
@@ -40,6 +60,7 @@ STEPS = {
         "name": "Wine（运行 Windows .exe）",
         "desc": "安装 wine64 + wine32（启用 i386 架构），装完可直接双击 .exe。约 300MB。",
         "check": lambda: has("avery-wine") or has("wine"),
+        "status": lambda: wine_status(),
         "cmd": ("sudo -n dpkg --add-architecture i386; sudo -n apt-get update; "
                 "sudo -n apt-get install -y --install-recommends wine64 wine32:i386 "
                 "winetricks; wine --version"),
@@ -119,7 +140,13 @@ class App(Gtk.Window):
                 ok = info["check"]()
             except Exception:
                 ok = False
-            st.set_text("状态：已安装" if ok else "状态：未安装")
+            detail = ""
+            if "status" in info:
+                try:
+                    detail = info["status"]()
+                except Exception:
+                    detail = ""
+            st.set_text("状态：" + (detail or ("已安装" if ok else "未安装")))
             btn.set_label("已安装" if ok else "安装")
             btn.set_sensitive(not ok)
 

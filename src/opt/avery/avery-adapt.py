@@ -6,7 +6,10 @@
 import json, os, shlex, shutil, subprocess, sys, time
 
 LOG = '/var/log/avery/adapt.log'
-CAPS = '/usr/share/avery/capabilities.json'
+# /usr/share/avery 是 root 的目录，普通用户跑 adapt 根本写不进去（实测写出失败），
+# 于是能力清单永远不存在。主路径改到用户可写位置，系统路径只做尽力副本（v106 修）
+CAPS = os.path.expanduser('~/.config/avery/capabilities.json')
+CAPS_SYS = '/usr/share/avery/capabilities.json'
 PROFILE_VM = {
     'xfwm4/general/use_compositing': 'false',
     'xfwm4/general/show_frame_shadow': 'false',
@@ -48,7 +51,19 @@ def hw():
     try:
         return json.loads(out)
     except Exception:
-        return {'arch': 'unknown', 'vm': False, 'mem_mb': 4096, 'gpu_paravirt': False}
+        # 兜底不能写死"真机"：探测失败时按虚拟机档走（更保守，不会把合成开着）
+        import platform
+        try:
+            flags = open('/proc/cpuinfo').read()
+            is_vm = 'hypervisor' in flags
+        except Exception:
+            is_vm = True
+        try:
+            mem = (os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')) // (1024 * 1024)
+        except Exception:
+            mem = 4096
+        return {'arch': platform.machine(), 'vm': is_vm, 'mem_mb': mem,
+                'gpu_paravirt': False}
 
 
 WALL_HD = '/usr/share/backgrounds/avery-wallpaper.png'
@@ -113,15 +128,16 @@ def write_caps(h, tag):
         },
     }
     ok = False
-    try:
-        os.makedirs(os.path.dirname(CAPS), exist_ok=True)
-        tmp = CAPS + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(caps, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, CAPS)
-        ok = True
-    except Exception as e:
-        log('caps write failed: %s' % e)
+    for target in (CAPS, CAPS_SYS):
+        try:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            tmp = target + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(caps, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, target)
+            ok = ok or (target == CAPS)
+        except Exception as e:
+            log('caps write failed (%s): %s' % (target, e))
     # 以前不管写没写成都记"written"，排查时会被误导（v106 修）
     log('caps %s: %s profile=%s' % ('written' if ok else 'NOT written', CAPS, tag))
     return ok

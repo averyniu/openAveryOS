@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # avery-clean —— 一键清理（系统缓存 / 内存 / 日志 / 缩略图 / 包缓存），完全本地，不联网
+# 回收站默认不动：里面是"删了还想找回"的文件，清掉不可恢复（avery-clean trash 才清）
 set -u
 MODE=${1:-all}
 before=$(df -k / | awk 'NR==2{print $4}')
 
 mem_before=$(free -m | awk '/Mem:/{print $7}')
 # drop_caches 要 root；旧版无条件执行并照样报"✓ 内存已整理"，没权限时是假成功（v106 修）
-echo 1 > /proc/sys/vm/drop_caches 2>/dev/null && cache_ok=1 \
+{ echo 1 > /proc/sys/vm/drop_caches; } 2>/dev/null && cache_ok=1 \
   || sudo -n sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches' 2>/dev/null && cache_ok=1 \
   || cache_ok=0
 mem_after=$(free -m | awk '/Mem:/{print $7}')
@@ -40,10 +41,17 @@ sudo -n journalctl --vacuum-time=3d >/dev/null 2>&1 || true
 sudo -n rm -rf /var/log/*.gz /var/log/*.1 2>/dev/null || true
 # 4) 包缓存
 sudo -n apt-get clean >/dev/null 2>&1 || true
-# 5) 回收站
-rm -rf ~/.local/share/Trash/files/* 2>/dev/null
-rm -rf ~/.local/share/Trash/info/* 2>/dev/null
+# 5) 回收站：只有显式 avery-clean trash 才清（不可恢复，不能混在"一键清理"里）
+if [ "$MODE" = "trash" ]; then
+  rm -rf ~/.local/share/Trash/files/* 2>/dev/null
+  rm -rf ~/.local/share/Trash/info/* 2>/dev/null
+  echo "· 回收站已清空（不可恢复）"
+fi
 
 after=$(df -k / | awk 'NR==2{print $4}')
 freed=$(( (after - before) / 1024 ))
-echo "✓ 清理完成：释放磁盘 ${freed}MB，可用内存 ${mem_before}MB → ${mem_after}MB"
+if [ "$cache_ok" = "1" ]; then
+  echo "✓ 清理完成：释放磁盘 ${freed}MB，可用内存 ${mem_before}MB → ${mem_after}MB"
+else
+  echo "✓ 清理完成：释放磁盘 ${freed}MB；内核缓存没权限释放，可用内存仍 ${mem_after}MB"
+fi
