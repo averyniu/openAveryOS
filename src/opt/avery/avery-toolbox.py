@@ -9,7 +9,7 @@
 每张卡片都对应真实命令（soffice / qpdf / convert / ffmpeg / git / sha256sum ...），
 执行结果直接回显，出错也会把 stderr 贴出来，不做假动作。
 """
-import os, sys, glob, subprocess, threading, time, shutil
+import os, re, sys, glob, subprocess, threading, time, shutil
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -57,6 +57,39 @@ def sh(cmd, timeout=120):
         return 124, "执行超时（%ss）" % timeout
     except Exception as e:
         return 1, "执行失败：%s" % e
+
+
+def _uniq(path):
+    """目标已存在就自动加编号，绝不覆盖用户已有文件（v106 修）"""
+    if not os.path.exists(path):
+        return path
+    stem, ext = os.path.splitext(path)
+    for i in range(2, 1000):
+        cand = "%s-%d%s" % (stem, i, ext)
+        if not os.path.exists(cand):
+            return cand
+    return path
+
+
+def _scaffold(name):
+    """项目骨架改用 Python 直接建文件：旧版把项目名拼进 shell，
+    带引号/分号就能注入命令，带空格还会建到错的目录（v106 修）"""
+    name = (name or "").strip() or "my-project"
+    if not re.fullmatch(r"[\w.\-\u4e00-\u9fa5]{1,40}", name):
+        return 1, "项目名不合法：只允许中文、字母、数字、下划线、点和短横线"
+    d = os.path.expanduser(os.path.join("~/Projects", name))
+    os.makedirs(d, exist_ok=True)
+    readme = os.path.join(d, "README.md")
+    if not os.path.exists(readme):
+        with open(readme, "w", encoding="utf-8") as f:
+            f.write("# %s\n\n## 说明\n\n## 运行\n" % name)
+    mainpy = os.path.join(d, "main.py")
+    if not os.path.exists(mainpy):
+        with open(mainpy, "w", encoding="utf-8") as f:
+            f.write('def main():\n    print("hello from %s")\n\n\n'
+                    'if __name__ == "__main__":\n    main()\n' % name)
+    listing = "\n".join(sorted(os.listdir(d)))
+    return 0, "%s\n\n%s" % (d, listing)
 
 
 def have(bin_name):
@@ -184,19 +217,14 @@ INDUSTRIES = [
         dict(id="ports", t="端口占用", d="列出本机监听端口与对应进程，排查“端口被占”",
              f="none", run=lambda a: b("ss -ltnp 2>/dev/null | head -25")),
         dict(id="scaffold", t="生成项目骨架", d="建目录 + README + 入口文件，开工不用从空文件夹开始",
-             f="text:name:项目名:my-project", run=lambda a: b(
-                 'd=~/Projects/"%s"; mkdir -p "$d"; cd "$d"; '
-                 '[ -f README.md ] || printf "# %s\\n\\n## 说明\\n\\n## 运行\\n" "%s" > README.md; '
-                 '[ -f main.py ] || printf "def main():\\n    print(\\"hello from %s\\")\\n\\n'
-                 'if __name__ == \\"__main__\\":\\n    main()\\n" > main.py; '
-                 'ls -l "$d"' % (a["name"], a["name"], a["name"], a["name"]))),
+             f="text:name:项目名:my-project", run=lambda a: _scaffold(a["name"])),
     ]),
     ("media", "影音媒体", "转码、提取、抽帧，自媒体和会议记录都用得上", [
         dict(id="transcode", t="视频转 MP4", d="统一成 H.264 + AAC 的 MP4，兼容性最好",
              f="file", ext="视频|*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm;*.m4v;*.wmv",
              run=lambda a: ["ffmpeg", "-y", "-i", a["file"], "-c:v", "libx264", "-crf", "23",
                             "-preset", "veryfast", "-c:a", "aac",
-                            a["file"].rsplit(".", 1)[0] + "-转码.mp4"]),
+                            _uniq(a["file"].rsplit(".", 1)[0] + "-转码.mp4")]),
         dict(id="audio", t="提取音频", d="从视频里抽出 MP3，做播客、听写、会议纪要",
              f="file", ext="视频|*.mp4;*.mov;*.mkv;*.avi;*.flv;*.webm",
              run=lambda a: b('out="%s.mp3"; ffmpeg -y -i "%s" -vn -map 0:a:0? -q:a 2 "$out" 2>&1 | tail -3; '

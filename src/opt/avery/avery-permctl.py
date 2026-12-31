@@ -73,16 +73,25 @@ def ask(app, perm, reason=""):
         return False
     title = "“%s” 请求%s权限" % (app, PNAME.get(perm, perm))
     body = (reason or "该程序需要此权限才能正常工作。") + "\n\n你可以在「设置 → 隐私和安全 → 应用权限」里随时修改。"
+    has_zenity = subprocess.run(["which", "zenity"],
+                                stdout=subprocess.DEVNULL).returncode == 0
     rc = 1
     if os.environ.get("AVERY_ASSUME_YES") == "1":
         rc = 0
-    elif subprocess.run(["which", "zenity"], stdout=subprocess.DEVNULL).returncode == 0:
+    elif has_zenity:
+        # 去掉"仅本次允许"：zenity 的额外按钮和"取消"退出码分不开，留着是假承诺
         rc = subprocess.run(["zenity", "--question", "--width=420", "--title=" + title,
                              "--ok-label=允许", "--cancel-label=拒绝",
-                             "--extra-button=仅本次允许", "--text=" + body]).returncode
+                             "--text=" + body]).returncode
     if rc == 0:
         setp(app, perm, "always")
         return True
+    if not has_zenity:
+        # 没有弹窗工具时旧版直接写死 deny，应用从此永久静默失败；
+        # 现在只拒绝这一次，不落盘（v106 修）
+        audit("[权限] %s 请求 %s：没有可用的确认弹窗，本次拒绝，未记住"
+              % (app, PNAME.get(perm, perm)))
+        return False
     setp(app, perm, "deny")
     return False
 

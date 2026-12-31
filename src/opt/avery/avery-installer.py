@@ -9,7 +9,7 @@
 进度按已写字节 / 总字节实时推进；写完 sync 后提示重启。
 只做一件危险但直白的事：整盘覆盖。写之前必须输入 yes 二次确认。
 """
-import os, subprocess, sys, threading, time
+import os, re, subprocess, sys, threading, time
 
 IMG_CANDIDATES = [
     "/run/live/medium/openaveryos.img.gz",
@@ -25,12 +25,40 @@ def find_image():
     return None
 
 
+def _busy_disks():
+    """正在被使用的磁盘（有分区挂着 / 是当前系统或安装介质所在盘）。
+    这些盘绝不能被列为可写目标，否则输入 yes 就把系统/启动 U 盘直接覆盖了（v106 修）"""
+    busy = set()
+    # -P 输出 KEY="VALUE"，字段为空时不会串位；按空格切会在空列上错位（v106 修）
+    out = subprocess.run(["lsblk", "-Pno", "NAME,PKNAME,MOUNTPOINT"],
+                         capture_output=True, text=True).stdout
+    for ln in out.splitlines():
+        d = dict(re.findall(r'(\w+)="([^"]*)"', ln))
+        name, parent, mnt = d.get("NAME") or "", d.get("PKNAME") or "", d.get("MOUNTPOINT") or ""
+        if mnt:
+            busy.add(parent or name)
+    # 根分区所在的盘（findmnt/lsblk 缺失时不能让整个安装器崩掉）
+    try:
+        root = subprocess.run(["findmnt", "-no", "SOURCE", "/"],
+                              capture_output=True, text=True).stdout.strip()
+        if root:
+            pk = subprocess.run(["lsblk", "-no", "PKNAME", root],
+                                capture_output=True, text=True).stdout.strip()
+            busy.add(pk or os.path.basename(root))
+    except Exception:
+        pass
+    return {b for b in busy if b}
+
+
 def disks():
     out = subprocess.run(["lsblk", "-dno", "NAME,SIZE,MODEL,TYPE"], capture_output=True, text=True).stdout
+    busy = _busy_disks()
     res = []
     for ln in out.splitlines():
         f = ln.split(None, 3)
         if len(f) >= 3 and f[-1] == "disk" and not f[0].startswith(("loop", "sr", "zram")):
+            if f[0] in busy:
+                continue
             res.append((f[0], " ".join(f[1:])))
     return res
 
@@ -65,8 +93,7 @@ def gui():
     combo = Gtk.ComboBoxText()
     for name, desc in disks():
         combo.append(name, "/dev/%s   %s" % (name, desc))
-    if len(disks()):
-        combo.set_active(0)
+    # 不默认选中任何盘：默认选中 + 输入 yes 就等于一键抹盘（v106 修）
     outer.pack_start(combo, False, False, 0)
 
     entry = Gtk.Entry()
@@ -118,7 +145,10 @@ def gui():
         if dev == "/dev/None" or not combo.get_active_id():
             status.set_text("请选择目标磁盘")
             return
-        status.set_text("正在写入 %s …（请勿断电）" % dev)
+        if (combo.get_active_id() or "") in _busy_disks():
+            status.set_text("这块盘正在使用中（有分区已挂载），不能作为安装目标")
+            return
+        status.set_text("正在写入 %s …（请勿断电；此操作会整盘覆盖）" % dev)
         threading.Thread(target=worker, args=(dev,), daemon=True).start()
 
     bar = Gtk.Box(spacing=10)

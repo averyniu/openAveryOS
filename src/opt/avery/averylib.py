@@ -215,8 +215,11 @@ def parse_desktop(path):
     d["_name"] = name or d.get("Name", "")
     d["_generic"] = (d.get("GenericName[zh_CN]") if lang == "zh" else d.get("GenericName")) or ""
     ex = d.get("Exec", "")
-    for junk in ("%f", "%F", "%u", "%U"):
+    # 之前只清 %f %F %u %U，%i %c %k 之类会当参数留下来，应用启动报错（v106 修）
+    for junk in ("%f", "%F", "%u", "%U", "%d", "%D", "%n", "%N", "%i", "%c", "%k",
+                 "%v", "%m"):
         ex = ex.replace(junk, "")
+    ex = " ".join(ex.split())
     d["_exec"] = ex.strip()
     d["_path"] = path
     return d if d["_exec"] else None

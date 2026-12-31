@@ -416,13 +416,29 @@ class Whiteboard(Gtk.Window):
                 return
         pdf = out + ".pdf"
         ok = False
-        try:
-            subprocess.run(["convert"] + files + [pdf], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            ok = True
-        except Exception:
-            ok = False
-        self.status.set_text(("已导出：%s （PNG+PDF）" if ok else "已导出 PNG：%s（PDF 合成不可用）") % out)
+        err = ""
+        for cmd in (["magick"] + files + [pdf], ["convert"] + files + [pdf]):
+            try:
+                r = subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE, timeout=120)
+                ok = True
+                break
+            except Exception as e:
+                err = str(e)
+        # ImageMagick 的 policy.xml 常把 PDF 写权限禁掉，Pillow 兜底（v106 修）
+        if not ok:
+            try:
+                from PIL import Image
+                imgs = [Image.open(f).convert("RGB") for f in files]
+                if imgs:
+                    imgs[0].save(pdf, "PDF", save_all=True, append_images=imgs[1:])
+                    ok = True
+            except Exception as e:
+                err = str(e)
+        if ok:
+            self.status.set_text("已导出：%s （PNG+PDF）" % out)
+        else:
+            self.status.set_text("已导出 PNG：%s（PDF 合成不可用：%s）" % (out, err[:80]))
 
 
 def main():

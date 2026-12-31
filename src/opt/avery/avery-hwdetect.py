@@ -21,7 +21,9 @@ def vm_env():
     for k in ('qemu', 'kvm', 'virtualbox', 'vmware', 'hyper-v', 'bochs', 'digitalocean'):
         if k in dm:
             return True, k
-    if os.path.exists('/proc/acpi') and 'hypervisor' in (run('grep -m1 flags /proc/cpuinfo') or ''):
+    # 旧版要求 /proc/acpi 存在才看 hypervisor 标志，容器/精简内核里这目录都没有，
+    # 于是虚拟机被当成真机、套用真机档（v106 修）
+    if 'hypervisor' in (run('grep -m1 flags /proc/cpuinfo') or ''):
         return True, 'hypervisor-flag'
     return False, ''
 

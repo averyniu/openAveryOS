@@ -81,12 +81,20 @@ def set_zram(on):
 
 
 def apply_profile(prof, tag):
+    """属性已存在时用 -n 会报 "already exists"，于是整条设置静默失败。
+    先按"直接改"，不行再按"新建"两种类型兜（v106 修）"""
     for k, v in prof.items():
-        sh('xfconf-query -c xfce4-keyboard-shortcuts -p %s >/dev/null 2>&1' % k)
-        r = sh('xfconf-query -c xfwm4 -p /%s -n -t bool -s %s' % (k, v))
-        if r is None or r.returncode != 0:
-            sh('xfconf-query -c xfwm4 -p /%s -n -t string -s %s' % (k, v))
-        log('set %s=%s (%s)' % (k, v, tag))
+        q = shlex.quote(str(v))
+        ok = False
+        for extra in ('-s %s' % q, '-n -t bool -s %s' % q, '-n -t string -s %s' % q):
+            r = sh('xfconf-query -c xfwm4 -p /%s %s' % (k, extra))
+            if r is not None and r.returncode == 0:
+                ok = True
+                break
+        # 改完核对一遍，别记"已设置"其实没动
+        got = sh('xfconf-query -c xfwm4 -p /%s' % k)
+        real = (got.stdout.strip().splitlines()[-1] if got and got.stdout.strip() else '')
+        log('set %s=%s (%s) ok=%s real=%s' % (k, v, tag, ok, real))
 
 
 def write_caps(h, tag):
