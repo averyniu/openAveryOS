@@ -264,8 +264,20 @@ def main():
             log("auto unlock (no password)")
             break
         keys = kb.wait(1.0)
-        if need_pw and not kb.fds and time.time() - t0 > 45:
-            log("no keyboard: fail-open")
+        # 读不到键盘设备（/dev/input 权限不足、纯触屏、远程桌面）时旧版 45 秒静默放行，
+        # 等于"没有键盘就等于没有锁"。改成"明确告知 + 缩短到 25 秒"，
+        # 并在 /etc/avery/lock-strict 存在时彻底不允许放行（v106 修）
+        if need_pw and not kb.fds and time.time() - t0 > 25:
+            strict = os.path.exists("/etc/avery/lock-strict")
+            if strict:
+                if int(time.time()) % 30 == 0:
+                    log("no keyboard: strict mode, stay locked")
+                continue
+            log("no keyboard: fail-open (25s), 提示用户检查 /dev/input")
+            subprocess.run(["notify-send", "-u", "critical", "-t", "6000",
+                            "Avery 锁屏",
+                            "检测不到键盘设备，已自动解锁。\n若要强制保持锁定：sudo touch /etc/avery/lock-strict"],
+                           timeout=5)
             break
 
         done = False

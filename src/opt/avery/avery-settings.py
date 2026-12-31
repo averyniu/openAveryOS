@@ -925,7 +925,11 @@ class Win(Gtk.Window):
         ch = L.load_json("dock.json", {}) or {}
         ch["scale"] = int(self.size.get_value())
         L.save_json("dock.json", ch)
-        sh("pkill -f avery-dock.py; sleep 0.4; nohup avery-dock >/dev/null 2>&1 &")
+        # [a]very-dock 这个写法是为了不让 pkill 匹配到自己所在的 bash -c 命令行，
+        # 否则 shell 先被自己杀掉，"重启"永远不执行（v106 修）
+        sh("pkill -f '[a]very-dock' >/dev/null 2>&1; sleep 0.4; "
+           "setsid nohup avery-dock >/dev/null 2>&1 & sleep 0.3; "
+           "pgrep -f '[a]very-dock' >/dev/null || echo AVERY_DOCK_RESTART_FAIL")
         self.toast("任务栏已重启")
 
     # ================= 系统 =================
@@ -1730,7 +1734,8 @@ class Win(Gtk.Window):
             return
         L.save_json("ai.json", cfg, secret=True)
         self.lbl_ai.set_text("已保存（%s · %s）" % (cfg["model"], cfg["base"][:40]))
-        sh("pkill -f avery-dock.py; sleep 0.3; nohup avery-dock >/dev/null 2>&1 &")
+        sh("pkill -f '[a]very-dock' >/dev/null 2>&1; sleep 0.3; "
+           "setsid nohup avery-dock >/dev/null 2>&1 &")
 
     def test_ai(self):
         cfg = self.collect_ai()

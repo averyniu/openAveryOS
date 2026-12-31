@@ -4,8 +4,21 @@
 #
 # avery-ws —— 工作空间切换（next / prev / 1-4 / list）
 export DISPLAY="${DISPLAY:-:0}"
+WANT=4
 cur=$(xdotool get_desktop 2>/dev/null || echo 0)
-n=$(xdotool get_num_desktops 2>/dev/null || echo 4)
+n=$(xdotool get_num_desktops 2>/dev/null || echo 0)
+[ -z "$n" ] && n=0
+
+# 只有 1 个工作区时 next/prev 算出来还是 0，旧版照样弹"已切换到 工作区 1"，
+# 看着就是按了没反应。这里先把工作区补到 4 个再切（v106 修）
+if [ "$n" -lt "$WANT" ]; then
+  xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s "$WANT" >/dev/null 2>&1 \
+    || wmctrl -n "$WANT" >/dev/null 2>&1 || true
+  sleep 0.2
+  n=$(xdotool get_num_desktops 2>/dev/null || echo "$n")
+  [ -z "$n" ] && n=1
+fi
+
 case "$1" in
   next) cur=$(( (cur + 1) % n )) ;;
   prev) cur=$(( (cur - 1 + n) % n )) ;;
@@ -13,6 +26,13 @@ case "$1" in
   list) echo "$cur/$n"; exit 0 ;;
   *) echo "用法: avery-ws next|prev|1-4|list"; exit 1 ;;
 esac
-xdotool set_desktop "$cur" 2>/dev/null || wmctrl -s "$cur" 2>/dev/null || true
-notify-send -t 800 -i avery-dock "工作空间" "已切换到 工作区 $((cur+1))" 2>/dev/null || true
+[ "$cur" -ge "$n" ] && cur=$((n - 1))
+[ "$cur" -lt 0 ] && cur=0
+
+if xdotool set_desktop "$cur" 2>/dev/null || wmctrl -s "$cur" 2>/dev/null; then
+  notify-send -t 800 -i avery-dock "工作空间" "已切换到 工作区 $((cur+1))" 2>/dev/null || true
+else
+  notify-send -t 1200 -i avery-dock "工作空间" "切换失败（窗口管理器没有响应）" 2>/dev/null || true
+  exit 1
+fi
 exit 0

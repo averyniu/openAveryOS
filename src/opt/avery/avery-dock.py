@@ -470,7 +470,13 @@ class Dock(Gtk.Window):
         self.box.pack_start(self.ai_btn, False, False, 0)
 
         # 工作空间指示器（点击循环切换，右键选具体工作区）
-        self.ws_lbl = Gtk.Label(label="1/4")
+        # 初始值必须读真实工作区数，写死 "1/4" 会在只有 1 个工作区时显示假数据（v106 修）
+        try:
+            _c, _n = L.ws_state()
+            _ws0 = "%d/%d" % (_c + 1, _n)
+        except Exception:
+            _ws0 = "1/1"
+        self.ws_lbl = Gtk.Label(label=_ws0)
         self.ws_lbl.get_style_context().add_class("ws")
         self.ws_lbl.set_tooltip_text("工作空间：左键下一个 · 右键选择（Ctrl+Alt+←/→）")
         ws_ev = Gtk.EventBox(); ws_ev.set_visible_window(False); ws_ev.add(self.ws_lbl)

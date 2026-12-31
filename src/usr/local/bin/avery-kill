@@ -5,6 +5,7 @@
 # 关闭 / 结束一个窗口
 #   avery-kill --soft <wid>   先请窗口自己关（wmctrl -c），2 秒还活着就 TERM
 #   avery-kill <wid>          强制结束（TERM → 1s → KILL）
+#   wid 可以是 wmctrl 的十六进制（0x03e00007），内部会转十进制给 xdotool
 mode=hard
 if [ "$1" = "--soft" ]; then
   mode=soft; shift
@@ -12,21 +13,46 @@ fi
 wid="${1:-}"
 [ -z "$wid" ] && { notify-send "Avery" "没有指定窗口"; exit 1; }
 
+# wmctrl 输出十六进制 id，xdotool 只吃十进制；直接透传会 getwindowpid 失败，
+# 结果退化成"只关窗口、进程还活着"（v106 修）
+dec=""
+case "$wid" in
+  0x*|0X*) dec=$((wid)) 2>/dev/null || dec="" ;;
+  *[!0-9]*) dec="" ;;
+  *) dec="$wid" ;;
+esac
+
 if [ "$mode" = "soft" ]; then
   wmctrl -i -c "$wid" 2>/dev/null
   sleep 2
-  if ! wmctrl -l 2>/dev/null | awk '{print $1}' | grep -qx "$wid"; then
+  if ! wmctrl -l 2>/dev/null | awk '{print $1}' | grep -qix "$wid"; then
     exit 0
   fi
 fi
 
-pid=$(xdotool getwindowpid "$wid" 2>/dev/null || true)
+pid=""
+if [ -n "$dec" ]; then
+  pid=$(xdotool getwindowpid "$dec" 2>/dev/null || true)
+fi
+if [ -z "$pid" ] || [ "$pid" = "0" ]; then
+  # 兜底：直接问窗口的 _NET_WM_PID 属性
+  pid=$(xprop -id "$wid" _NET_WM_PID 2>/dev/null | awk -F'= ' '/_NET_WM_PID/{print $2}' | tr -d ' ')
+fi
 if [ -z "$pid" ] || [ "$pid" = "0" ]; then
   notify-send "Avery 任务管理器" "拿不到这个窗口的进程号，已改为关闭窗口"
   wmctrl -i -c "$wid" 2>/dev/null
   exit 0
 fi
+
 name=$(ps -p "$pid" -o comm= 2>/dev/null)
+# 系统组件不从这里结束，否则一按就是黑屏或没任务栏
+case "$name" in
+  avery-dock|xfwm4|xfdesktop|avery-lockscreen|systemd|Xorg)
+    notify-send "Avery 任务管理器" "$name 是系统组件，已改为只关这个窗口"
+    wmctrl -i -c "$wid" 2>/dev/null
+    exit 0 ;;
+esac
+
 kill -TERM "$pid" 2>/dev/null
 sleep 1
 if kill -0 "$pid" 2>/dev/null; then

@@ -10,15 +10,35 @@ items = []
 for d in ("/usr/share/applications", "/usr/local/share/applications",
           os.path.expanduser("~/.local/share/applications")):
     for f in glob.glob(os.path.join(d, "*.desktop")):
-        name = None
+        names = {}
+        cats = ""
         hidden = False
-        for line in open(f, encoding="utf-8", errors="ignore"):
-            if line.startswith("Name=") and name is None:
-                name = line.split("=", 1)[1].strip()
-            elif line.startswith("NoDisplay=true") or line.startswith("Hidden=true"):
-                hidden = True
+        try:
+            for line in open(f, encoding="utf-8", errors="ignore"):
+                line = line.rstrip("\n")
+                if line.startswith("Name[") and "=" in line:
+                    k, v = line.split("=", 1)
+                    names[k] = v.strip()
+                elif line.startswith("Name="):
+                    # 旧版只认 Name=，中文界面下搜"设置""文件"搜不到（v106 修）
+                    names.setdefault("en", line.split("=", 1)[1].strip())
+                elif line.startswith("Categories="):
+                    cats = line.split("=", 1)[1].strip()
+                elif line.startswith("NoDisplay=true") or line.startswith("Hidden=true"):
+                    hidden = True
+        except Exception:
+            continue
+        name = names.get("Name[zh_CN]") or names.get("en")
         if name and not hidden:
-            items.append({"name": name, "file": f})
-json.dump(items, open(os.path.join(out, "apps.json"), "w"), ensure_ascii=False)
+            items.append({"name": name,
+                          "zh": names.get("Name[zh_CN]", ""),
+                          "en": names.get("en", ""),
+                          "cats": cats,
+                          "file": f})
+# 原子写：半截 JSON 会让启动器首屏直接空白
+tmp = os.path.join(out, "apps.json.tmp")
+with open(tmp, "w", encoding="utf-8") as fh:
+    json.dump(items, fh, ensure_ascii=False)
+os.replace(tmp, os.path.join(out, "apps.json"))
 print("indexed", len(items))
 PY

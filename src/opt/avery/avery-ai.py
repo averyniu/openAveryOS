@@ -1005,7 +1005,8 @@ class App(Gtk.Window):
             p = os.path.expanduser(str(args.get("path", "")))
             if not os.path.exists(p):
                 return "路径不存在：%s" % p
-            L.run("gio trash '%s'" % p.replace("'", ""), 20)
+            # 路径里有单引号时旧的 replace("'","") 会把路径改错甚至删错（v106 修）
+            subprocess.run(["gio", "trash", "--", p], capture_output=True, timeout=20)
             return "已移到回收站：%s" % p
 
         # ---- 执行
@@ -1026,7 +1027,12 @@ class App(Gtk.Window):
             pk = str(args.get("packages", "")).strip()
             if not pk:
                 return "没有指定要安装的包"
-            out = subprocess.run("sudo -n apt-get install -y " + pk, shell=True,
+            # 包名来自模型，直接拼进 shell 就是命令注入口子（v106 修）：逐个别名校验
+            names = [x for x in re.split(r"[\s,]+", pk) if x]
+            bad = [x for x in names if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+.\-]{0,80}", x)]
+            if bad or not names:
+                return "包名不合法：" + " ".join(bad[:5])
+            out = subprocess.run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends"] + names,
                                  capture_output=True, text=True, timeout=600)
             tail = (out.stdout or "")[-800:] + (out.stderr or "")[-400:]
             return "退出码 %d\n%s" % (out.returncode, tail)
@@ -1063,13 +1069,18 @@ class App(Gtk.Window):
             keys = str(args.get("keys", "")).strip()
             if not keys:
                 return "缺少按键"
-            L.run("xdotool key --clearmodifiers %s" % keys.replace(" ", "+"), 8)
+            # 模型回来的字符串直接拼进 shell 就是命令注入口子（v106 修）：白名单 + 单引号
+            if not re.fullmatch(r"[A-Za-z0-9+_\-]{1,60}", keys.replace(" ", "+")):
+                return "按键名不合法（只允许字母、数字、+ - _ 和空格）"
+            L.run("xdotool key --clearmodifiers '%s'" % keys.replace(" ", "+"), 8)
             return "已发送按键 %s" % keys
         if name == "type_text":
             if not cfg.get("allow_typing", True):
                 return "用户关闭了自动输入权限"
             txt = str(args.get("text", ""))
-            L.run("xdotool type --delay 30 '%s'" % txt.replace("'", ""), 20)
+            # 单引号要按 shell 规则转义，原来的 replace("'","") 会把用户文本改掉（v106 修）
+            safe = txt.replace("'", "'\\''")
+            L.run("xdotool type --delay 30 -- '%s'" % safe, 20)
             return "已输入 %d 个字符" % len(txt)
         if name == "clipboard_get":
             return L.run("xclip -selection clipboard -o 2>/dev/null") or "（剪贴板为空）"

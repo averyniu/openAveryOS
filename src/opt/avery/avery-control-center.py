@@ -13,6 +13,8 @@ xfce4-screenshooter / ffmpeg / nmcli），没有可用实现的功能给出明�
 不假装能用。
 """
 import os
+import re
+import json
 import time
 import shutil
 import subprocess
@@ -207,25 +209,53 @@ def _timer_worker(mins):
 REC_PID = os.path.join("/tmp", "avery-rec.pid")
 
 
-def _ffmpeg_rec_pids():
-    rc, o = sh(["pgrep", "-f", "ffmpeg.*x11grab"])
-    return [int(x) for x in o.split() if x.strip().isdigit()]
+def _display_target():
+    """x11grab 要的是 display.screen（如 :0.0）。DISPLAY 已经是 :0.0 时不能再拼一遍。"""
+    d = os.environ.get("DISPLAY", ":0")
+    tail = d.split(":")[-1]
+    return d if "." in tail else d + ".0"
+
+
+def _screen_size():
+    """真实分辨率。旧版写死 1920x1080，分辨率不符时 ffmpeg 直接退出，
+    表现就是"点录屏没反应"（v106 修）"""
+    try:
+        out = subprocess.run(["xdpyinfo"], capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"dimensions:\s+(\d+)x(\d+)", out)
+        if m:
+            return "%sx%s" % (m.group(1), m.group(2))
+    except Exception:
+        pass
+    return "1920x1080"
+
+
+def _rec_pid():
+    """只认自己写下的 pid，并核对它还是 x11grab 的 ffmpeg。
+    旧版 pgrep -f "ffmpeg.*x11grab" 会把别人的录屏一起 SIGINT（v106 修）"""
+    try:
+        pid = int(open(REC_PID).read().strip())
+    except Exception:
+        return 0
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            cmd = f.read().decode("utf-8", "replace")
+    except Exception:
+        return 0
+    return pid if "x11grab" in cmd else 0
 
 
 def screenrec():
     """开始/结束录屏。结束用 SIGINT 让 ffmpeg 正常写完 moov，避免文件损坏。"""
-    pids = _ffmpeg_rec_pids()
-    if pids:
+    pid = _rec_pid()
+    if pid:
         import signal
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGINT)
-            except Exception:
-                pass
-        for _ in range(20):
-            if not _ffmpeg_rec_pids():
+        try:
+            os.kill(pid, signal.SIGINT)
+        except Exception:
+            pass
+        for _ in range(30):
+            if not _rec_pid():
                 break
-            import time
             time.sleep(0.2)
         try:
             os.unlink(REC_PID)
@@ -235,15 +265,28 @@ def screenrec():
         return
     outdir = os.path.join(HOME, "视频")
     os.makedirs(outdir, exist_ok=True)
-    import time
     out = os.path.join(outdir, "Avery录屏-%s.mp4" % time.strftime("%Y%m%d-%H%M%S"))
+    logpath = out + ".log"
+    logf = open(logpath, "wb")
     p = subprocess.Popen(["ffmpeg", "-y", "-f", "x11grab", "-framerate", "20",
-                          "-video_size", "1920x1080",
-                          "-i", os.environ.get("DISPLAY", ":0") + ".0",
-                          "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", out],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                          "-video_size", _screen_size(),
+                          "-i", _display_target(),
+                          "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+                          "-pix_fmt", "yuv420p", out],
+                         stdout=subprocess.DEVNULL, stderr=logf)
+    time.sleep(1.5)
+    if p.poll() is not None:
+        # 起不来要说清楚原因，不能让按钮点了没动静
+        try:
+            logf.flush()
+            lines = open(logpath, encoding="utf-8", errors="replace").read().strip().splitlines()
+            err = lines[-1] if lines else ""
+        except Exception:
+            err = ""
+        notify("录屏没起来", (err[:120] or "ffmpeg 启动失败，检查 x11grab / 分辨率"))
+        return
     open(REC_PID, "w").write(str(p.pid))
-    notify("录屏中", "再点一次「录屏」结束")
+    notify("录屏中", "再点一次「录屏」结束（文件在 视频 目录）")
 
 
 def wifi_state():
@@ -258,22 +301,72 @@ def wifi_state():
     return {"wifi": wifi, "radio_on": on, "hotspot": hotspot_up}
 
 
+def _hotspot_conf():
+    """热点名/密码不再写死。写死 SSID=AveryOS、密码=AveryOS7 既弱口令，
+    两台机器还会互相顶掉同名连接（v106 修）"""
+    path = os.path.join(HOME, ".config", "avery", "hotspot.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("ssid") and d.get("password"):
+            return d
+    except Exception:
+        pass
+    import random, string
+    alph = string.ascii_letters + string.digits
+    d = {"ssid": "AveryOS-" + "".join(random.choice(string.ascii_uppercase + string.digits) for _ in range(4)),
+         "password": "".join(random.choice(alph) for _ in range(10))}
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.chmod(path, 0o600)
+    except Exception:
+        pass
+    return d
+
+
+def _hotspot_conn():
+    """当前活动热点连接名。旧版固定 down "AveryOS"，而 nmcli 建的连接通常叫 Hotspot，
+    结果"关热点"永远关不掉（v106 修）"""
+    rc, o = sh(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active"])
+    for line in o.splitlines():
+        if line.strip().endswith(":wifi"):
+            nm = line.strip()[: -len(":wifi")]
+            if "hotspot" in nm.lower() or nm.startswith("AveryOS"):
+                return nm
+    return ""
+
+
 def hotspot():
     st = wifi_state()
     if not st["wifi"]:
         notify("没有无线网卡", "本机没有 Wi-Fi 设备，个人热点需要无线网卡")
         return
-    if st["hotspot"]:
-        sh(["nmcli", "connection", "down", "AveryOS"])
-        notify("已关闭热点", "无线已恢复为普通模式")
+    conn = _hotspot_conn() or (st["hotspot"] and "AveryOS")
+    if conn:
+        sh(["nmcli", "connection", "down", conn])
+        left = _hotspot_conn()
+        if left:
+            notify("热点没关掉", "连接 %s 仍在运行，可到设置里手动断开" % left)
+        else:
+            notify("已关闭热点", "无线已恢复为普通模式")
         return
     if not st["radio_on"]:
         sh(["nmcli", "radio", "wifi", "on"])
-        notify("已打开无线开关", "正在开启热点…")
-    threading.Thread(target=lambda: sh(["nmcli", "device", "wifi", "hotspot",
-                                        "ifname", st["wifi"][0], "ssid", "AveryOS",
-                                        "password", "AveryOS7"]), daemon=True).start()
-    notify("正在开启个人热点", "SSID: AveryOS  密码: AveryOS7")
+    conf = _hotspot_conf()
+
+    def _up():
+        sh(["nmcli", "connection", "delete", conf["ssid"]])
+        r = sh(["nmcli", "device", "wifi", "hotspot", "ifname", st["wifi"][0],
+                "ssid", conf["ssid"], "password", conf["password"]])
+        if _hotspot_conn():
+            notify("热点已开启", "SSID: %s\n密码: %s" % (conf["ssid"], conf["password"]))
+        else:
+            notify("热点没起来", (r[1] or "").strip()[:120] or "nmcli 启动失败")
+
+    notify("正在开启个人热点", "SSID: %s" % conf["ssid"])
+    threading.Thread(target=_up, daemon=True).start()
 
 
 def shot(region=False):

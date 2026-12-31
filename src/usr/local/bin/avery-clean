@@ -8,11 +8,18 @@ MODE=${1:-all}
 before=$(df -k / | awk 'NR==2{print $4}')
 
 mem_before=$(free -m | awk '/Mem:/{print $7}')
-sync; echo 1 > /proc/sys/vm/drop_caches 2>/dev/null || true
+# drop_caches 要 root；旧版无条件执行并照样报"✓ 内存已整理"，没权限时是假成功（v106 修）
+echo 1 > /proc/sys/vm/drop_caches 2>/dev/null && cache_ok=1 \
+  || sudo -n sh -c 'sync; echo 1 > /proc/sys/vm/drop_caches' 2>/dev/null && cache_ok=1 \
+  || cache_ok=0
 mem_after=$(free -m | awk '/Mem:/{print $7}')
 
 if [ "$MODE" = "mem" ]; then
-  echo "✓ 内存已整理：可用 ${mem_before}MB → ${mem_after}MB"
+  if [ "$cache_ok" = "1" ]; then
+    echo "✓ 内存已整理：可用 ${mem_before}MB → ${mem_after}MB"
+  else
+    echo "• 没有权限释放内核缓存，已跳过（可用 ${mem_before}MB，未改动）"
+  fi
   exit 0
 fi
 
