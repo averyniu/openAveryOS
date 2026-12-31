@@ -957,7 +957,8 @@ class App(Gtk.Window):
             if not wid:
                 return "没找到标题包含「%s」的窗口" % title
             if action == "close":
-                L.spawn("avery-kill --soft " + wid)
+                # 与胶囊一致：只请窗口自己关，不在 AI 侧杀进程（v106 定稿）
+                L.spawn("wmctrl -i -c " + wid)
                 return "已关闭「%s」" % title
             if action == "minimize":
                 L.spawn("wmctrl -i -r %s -b add,hidden" % wid)
@@ -1010,6 +1011,9 @@ class App(Gtk.Window):
             return "已移到回收站：%s" % p
 
         # ---- 执行
+        if name in ("run_command", "run_background") and not cfg.get("allow_shell", False):
+            # 设置里那个"允许执行命令"开关以前只存不用，等于摆设（v106 修）
+            return "设置里「允许 AI 执行终端命令」是关闭状态（默认关闭），需要你在 设置 → AveryAI 里手动打开"
         if name == "run_command":
             try:
                 out = subprocess.run(str(args.get("command", "")), shell=True, capture_output=True,

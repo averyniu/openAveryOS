@@ -138,6 +138,19 @@ class Win(Gtk.Window):
         self.refresh()
 
     def clear(self, *_a):
+        # 清除密码=空密码+开机自动登录，任何摸到这台机器的人都能直接进，
+        # 必须先二次确认（v106 修）
+        d = Gtk.MessageDialog(None, Gtk.DialogFlags.MODAL, Gtk.MessageType.WARNING,
+                              Gtk.ButtonsType.NONE,
+                              "清除密码后：开机直接进入，本机不再有任何密码保护")
+        d.format_secondary_text("只要有物理接触，谁都能使用这台电脑。确定要清除吗？")
+        d.add_button("取消", Gtk.ResponseType.CANCEL)
+        d.add_button("确认清除", Gtk.ResponseType.OK)
+        resp = d.run()
+        d.destroy()
+        if resp != Gtk.ResponseType.OK:
+            self.msg.set_text("已取消，密码没有改动。")
+            return
         r = sh("sudo -n passwd -d %s" % USER)
         if r.returncode == 0:
             sh("sudo -n /usr/local/bin/avery-root pass-set off")

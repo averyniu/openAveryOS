@@ -1659,16 +1659,19 @@ class Win(Gtk.Window):
         box.pack_start(c3, False, False, 0)
 
         c2 = self.card("能力开关")
-        self.sw_shell = self.switch("允许执行命令（逐条确认）", bool(cfg.get("allow_shell", True)),
+        self.sw_shell = self.switch("允许 AI 执行终端命令（默认关闭）", bool(cfg.get("allow_shell", False)),
                                     lambda v: None)
         self.sw_web = self.switch("允许联网搜索", bool(cfg.get("web_default")), lambda v: None)
         self.sw_browser = self.switch("允许接管浏览器", bool(cfg.get("allow_browser", True)),
                                       lambda v: None)
         self.sw_mouse = self.switch("允许模拟鼠标点击 / 按键", bool(cfg.get("allow_mouse", True)),
                                     lambda v: None)
+        self.sw_typing = self.switch("允许 AI 自动输入文字",
+                                    bool(cfg.get("allow_typing", True)), lambda v: None)
         self.sw_auto = self.switch("自动执行命令（不再逐条弹确认）",
                                    bool(cfg.get("auto_approve", False)), lambda v: None)
-        for w in (self.sw_shell, self.sw_web, self.sw_browser, self.sw_mouse, self.sw_auto):
+        for w in (self.sw_shell, self.sw_web, self.sw_browser, self.sw_mouse,
+                  self.sw_typing, self.sw_auto):
             c2.pack_start(w, False, False, 0)
         c2.pack_start(self.info("AI 能调用的底层能力：系统信息、设备清单、工作区切换、"
                                 "窗口控制（聚焦/最小化/关闭）、打开应用、文件整理、命令执行（带确认）。"),
@@ -1710,7 +1713,7 @@ class Win(Gtk.Window):
                 "allow_mouse": bool(self._sw(self.sw_mouse)),
                 "auto_approve": bool(self._sw(self.sw_auto)),
                 "web_default": bool(self._sw(self.sw_web)),
-                "allow_typing": True,
+                "allow_typing": bool(self._sw(self.sw_typing)),
                 "permission": self.cmb_perm.get_active_id() or "smart",
                 "stream": bool(self._sw(self.sw_stream)),
                 "max_rounds": int(self.sp_rounds.get_value())}

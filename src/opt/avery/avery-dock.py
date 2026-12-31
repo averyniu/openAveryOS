@@ -379,7 +379,8 @@ class ThumbPopup(Gtk.Window):
         if not self.wid:
             return
         if what == "close":
-            L.spawn("avery-kill --soft %s" % self.wid)
+            # 胶囊只做"关窗口"，不替用户杀进程（彻底结束走任务管理器，v106 定稿）
+            L.spawn("wmctrl -i -c %s" % self.wid)
         else:
             L.spawn("wmctrl -i -r %s -b add,hidden" % self.wid)
         self.hide()
@@ -922,7 +923,7 @@ class Dock(Gtk.Window):
             b1 = Gtk.Button(label="切换")
             b1.connect("clicked", lambda _w, i=wid, p=pop: (sh("wmctrl -i -a " + i), p.destroy()))
             b2 = Gtk.Button(label="关闭")
-            b2.connect("clicked", lambda _w, i=wid, p=pop: (sh("avery-kill --soft " + i),
+            b2.connect("clicked", lambda _w, i=wid, p=pop: (sh("wmctrl -i -c " + i),
                                                            p.destroy(),
                                                            GLib.timeout_add(300, self.refresh_windows)))
             r.pack_start(b1, False, False, 0)
@@ -1014,8 +1015,9 @@ class Dock(Gtk.Window):
             else:
                 items.append(("最小化到胶囊", "wmctrl -i -r %s -b add,hidden" % wid))
             items.append(("激活到当前工作区", "wmctrl -i -a " + wid))
-            items.append(("关闭软件（退出进程）", "avery-kill --soft %s || wmctrl -i -c %s" % (wid, wid)))
-            items.append(("强制结束进程", "avery-kill %s" % wid))
+            # 只关窗口；要真杀进程请去任务管理器（那里能看清进程树再决定）
+            items.append(("关闭窗口", "wmctrl -i -c %s" % wid))
+            items.append(("彻底结束进程（打开任务管理器）", "avery-taskmgr"))
             for label, cmd in items:
                 it = Gtk.MenuItem(label=label)
                 it.connect("activate", lambda _w, c=cmd: (L.spawn(c), GLib.timeout_add(400, self.refresh_windows)))
