@@ -4,16 +4,27 @@
 #
 # avery-dpi —— 按实际分辨率自动调 DPI / 缩放，让高分辨率屏不糊、小屏不挤
 export DISPLAY="${DISPLAY:-:0}"
-W=$(xrandr 2>/dev/null | awk '/ connected primary/{print $4}' | cut -dx -f1)
-[ -z "$W" ] && W=$(xrandr 2>/dev/null | awk '/ connected/{print $3}' | head -1 | cut -dx -f1)
+# 分辨率取第一块已连接显示器的 geometry（旧版非 primary 分支取到的是 "connected"，
+# 整数比较直接报错，DPI 永远落成 96）（v106 修）
+W=$(xrandr 2>/dev/null | awk '/ connected/ {for(i=1;i<=NF;i++) if ($i ~ /^[0-9]+x[0-9]+/) {split($i,a,"x"); print a[1]; exit}}')
 [ -z "$W" ] && exit 0
-if [ "$W" -ge 3200 ]; then DPI=168; SCALE=1.75
-elif [ "$W" -ge 2560 ]; then DPI=144; SCALE=1.5
-elif [ "$W" -ge 1920 ]; then DPI=96; SCALE=1.0
-else DPI=96; SCALE=1.0
+if [ "$W" -ge 3200 ]; then DPI=168
+elif [ "$W" -ge 2560 ]; then DPI=144
+else DPI=96
 fi
-xfconf-query -c xsettings -p /Xft/DPI -n -t int -s "$DPI" >/dev/null 2>&1
-xfconf-query -c xsettings -p /Gdk/WindowScalingFactor -n -t int -s "$(printf '%.0f' "$SCALE")" >/dev/null 2>&1
-xfconf-query -c xsettings -p /Xft/Antialias -n -t int -s 1 >/dev/null 2>&1
-xfconf-query -c xsettings -p /Xft/HintStyle -n -t string -s hintslight >/dev/null 2>&1
+# 已存在的属性用 -s，只有不存在才 -n -t；否则 xfconf-query 报错、设置全不生效
+setp() {
+  timeout 3 xfconf-query -c xsettings -p "$1" -s "$2" >/dev/null 2>&1 && return 0
+  timeout 3 xfconf-query -c xsettings -p "$1" -n -t "$3" -s "$2" >/dev/null 2>&1
+}
+setp /Xft/DPI "$DPI" int
+# 只放大字体（DPI），不再叠加整数缩放倍率：两者一起用会把 1080p 撑成 2 倍界面（v106 修）
+XFCE_SCALE=1
+case "$W" in
+  *[0-9]) [ "$W" -ge 3200 ] && XFCE_SCALE=2 ;;
+esac
+setp /Gdk/WindowScalingFactor "$XFCE_SCALE" int
+setp /Xft/Antialias 1 int
+setp /Xft/HintStyle hintslight string
+echo "[dpi] width=$W dpi=$DPI scale=$XFCE_SCALE"
 exit 0

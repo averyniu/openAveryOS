@@ -3,15 +3,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 鼠标精度：关闭指针加速（指哪打哪）+ 光标放大到 32px + 适度提高轮询
 set +e
-export DISPLAY=:0
+export DISPLAY="${DISPLAY:-:0}"
 # 1) XFCE 指针加速归零、阈值最小
 for p in $(timeout 3 xfconf-query -c pointers -l 2>/dev/null | grep -E "Acceleration$|Threshold$"); do :; done
-timeout 3 xfconf-query -c pointers -p /Pointer_0/Acceleration -s 0 -n -t double 2>/dev/null
-timeout 3 xfconf-query -c pointers -p /Pointer_0/Threshold -s 1 -n -t int 2>/dev/null
-timeout 3 xfconf-query -c pointers -p /Pointer_1/Acceleration -s 0 -n -t double 2>/dev/null
-timeout 3 xfconf-query -c pointers -p /Pointer_1/Threshold -s 1 -n -t int 2>/dev/null
+# 属性通常已存在：先 -s，失败再 -n -t（顺序写反 + -n 会直接报错，加速从来没关掉过）（v106 修）
+setp() {
+  timeout 3 xfconf-query -c "$1" -p "$2" -s "$3" >/dev/null 2>&1 && return 0
+  timeout 3 xfconf-query -c "$1" -p "$2" -n -t "$4" -s "$3" >/dev/null 2>&1
+}
+setp pointers /Pointer_0/Acceleration 0 double
+setp pointers /Pointer_0/Threshold 1 int
+setp pointers /Pointer_1/Acceleration 0 double
+setp pointers /Pointer_1/Threshold 1 int
 # 2) 光标主题放大（默认 24 -> 32），更准更易看见
-timeout 3 xfconf-query -c xsettings -p /Gtk/CursorThemeSize -s 32 -n -t int 2>/dev/null
+setp xsettings /Gtk/CursorThemeSize 32 int
 # 3) 若有 libinput 设备，关闭加速曲线（pointer 精度优先）
 for dev in $(xinput list --short 2>/dev/null | grep -iE "pointer|mouse|touchpad" | sed 's/.*id=\([0-9]*\).*/\1/'); do
   xinput set-prop "$dev" "libinput Accel Profile Enabled" 0 1 2>/dev/null

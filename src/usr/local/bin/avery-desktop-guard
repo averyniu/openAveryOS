@@ -29,9 +29,15 @@ command -v avery-trust-desktop >/dev/null 2>&1 && avery-trust-desktop >/dev/null
 paintroot() {
   [ -f /tmp/avery.lock ] && return 0
   [ -f "$WALL" ] || return 0
-  display -window root "$WALL" >/dev/null 2>&1
+  # display 属于 ImageMagick，精简镜像里可能没有；没有就别假装画上了（v106 修）
+  if command -v display >/dev/null 2>&1; then
+    display -window root "$WALL" >/dev/null 2>&1 && return 0
+  elif command -v feh >/dev/null 2>&1; then
+    feh --bg-fill "$WALL" >/dev/null 2>&1 && return 0
+  fi
   command -v xsetroot >/dev/null 2>&1 && xsetroot -solid "#151a2e" >/dev/null 2>&1
-  display -window root "$WALL" >/dev/null 2>&1
+  echo "[$(date +%H:%M:%S)] paintroot fallback solid (display/feh 都不可用)" \
+    >>"$HOME/.cache/avery-guard.log" 2>/dev/null
 }
 
 paintroot

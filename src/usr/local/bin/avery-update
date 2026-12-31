@@ -5,8 +5,21 @@
 set -e
 P="${1:?用法: avery-update 补丁文件.averypatch}"
 [ -f "$P" ] || { echo "找不到补丁：$P"; exit 1; }
+# 补丁包是 tar.gz，里面若有 ../ 或绝对路径就会写到系统任意位置（v106 修）
+if tar -tzf "$P" | grep -qE '^(/|\.\./|\.\.$)' || tar -tzf "$P" | grep -q '\.\./'; then
+  echo "补丁包结构不安全（含绝对路径或 ..），已拒绝解包：$P"
+  exit 1
+fi
 T=$(mktemp -d)
-tar -C "$T" -xzf "$P"
+trap 'rm -rf "$T"' EXIT INT TERM
+if ! tar -C "$T" -xzf "$P"; then
+  echo "补丁包解不开，可能下载不完整：$P"
+  exit 1
+fi
+[ -f "$T/patch/apply.sh" ] || { echo "补丁包里没有 patch/apply.sh，不是有效补丁"; exit 1; }
 echo "补丁版本：$(cat "$T/patch/VERSION" 2>/dev/null || echo 未知)"
-sudo bash "$T/patch/apply.sh"
+if ! sudo bash "$T/patch/apply.sh"; then
+  echo "补丁应用失败，系统文件可能只改了一部分；建议重跑同一补丁或从备份恢复"
+  exit 1
+fi
 rm -rf "$T"

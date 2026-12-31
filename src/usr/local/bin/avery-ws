@@ -12,8 +12,10 @@ n=$(xdotool get_num_desktops 2>/dev/null || echo 0)
 # 只有 1 个工作区时 next/prev 算出来还是 0，旧版照样弹"已切换到 工作区 1"，
 # 看着就是按了没反应。这里先把工作区补到 4 个再切（v106 修）
 if [ "$n" -lt "$WANT" ]; then
-  xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s "$WANT" >/dev/null 2>&1 \
-    || wmctrl -n "$WANT" >/dev/null 2>&1 || true
+  # 属性已存在时 -n 必报错（v106 修）
+  { timeout 3 xfconf-query -c xfwm4 -p /general/workspace_count -s "$WANT" >/dev/null 2>&1 \
+      || timeout 3 xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s "$WANT" >/dev/null 2>&1 \
+      || wmctrl -n "$WANT" >/dev/null 2>&1; } || true
   sleep 0.2
   n=$(xdotool get_num_desktops 2>/dev/null || echo "$n")
   [ -z "$n" ] && n=1

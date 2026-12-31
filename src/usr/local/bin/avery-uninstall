@@ -34,5 +34,11 @@ sel=$(zenity --list --checklist --title="卸载软件 · Avery OS" \
 
 pkgs=$(echo "$sel" | tr '|' ' ')
 zenity --question --title="确认卸载" --text="即将卸载：\n$pkgs\n\n配置文件一并删除。继续？" --width=460 || exit 0
+# 先 dry-run 看会不会连带删除桌面/系统关键包（v106 修）
+dry=$(sudo -n apt-get purge -s $pkgs 2>/dev/null)
+if echo "$dry" | grep -qE '^(Remv|Purg) (xfce4|xfdesktop4|xorg|xserver-xorg|lightdm|systemd|dbus|avery-)'; then
+  zenity --error --width=460 --title="卸载已取消"     --text="这次卸载会连带删掉桌面或系统组件，已阻止。\n\n可以用「应用权限」或手动 dpkg 处理单个文件。" 2>/dev/null
+  exit 1
+fi
 ( sudo -n apt-get purge -y $pkgs 2>&1 | tail -20 ) | zenity --text-info --title="卸载中…" --width=700 --height=380
 zenity --info --title="完成" --text="已卸载：$pkgs" --width=420

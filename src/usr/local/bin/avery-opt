@@ -19,7 +19,9 @@ fi
 
 # 3) 图像渲染：确认 Xorg 走 modesetting，并把桌面合成调成低开销
 if command -v xfconf-query >/dev/null 2>&1; then
-    timeout 3 xfconf-query -c xfwm4 -p /general/use_compositing -s true >/dev/null 2>&1
+    # 不要在这里硬开合成：avery-adapt 会按"虚拟机/真机"决定（v106 修）
+    # 旧版在这强制 true，等于把模拟器/无 3D 的机器重新拖回掉帧状态
+    :
     timeout 3 xfconf-query -c xfwm4 -p /general/box_move -s false >/dev/null 2>&1
     timeout 3 xfconf-query -c xfwm4 -p /general/box_resize -s false >/dev/null 2>&1
     timeout 3 xfconf-query -c xfwm4 -p /general/zoom_desktop -s false >/dev/null 2>&1

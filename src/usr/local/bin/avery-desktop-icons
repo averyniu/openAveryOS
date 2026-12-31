@@ -6,6 +6,10 @@ export DISPLAY="${DISPLAY:-:0}"
 LOG="$HOME/.local/share/avery/desktop-icons.log"
 mkdir -p "$(dirname "$LOG")" 2>/dev/null
 if pgrep -f avery-desktop-icons.py >/dev/null 2>&1; then exit 0; fi
+# 子进程崩掉的那一瞬间 pgrep 是空的，守护会再叫一份启动器；
+# 用文件锁保证同一时刻只有一份启动器在重试循环里（v106 修）
+exec 9>/tmp/avery-desktop-icons.lock
+flock -n 9 || exit 0
 i=0
 while [ $i -lt 60 ]; do
   /usr/bin/python3 /opt/avery/avery-desktop-icons.py >>"$LOG" 2>&1
