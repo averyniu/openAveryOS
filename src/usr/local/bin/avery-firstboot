@@ -14,8 +14,11 @@ chmod 440 /etc/sudoers.d/50-avery
 # 2) 首次开机：清空 avery 密码（默认不设密码；用户可在「设置 → 账户」里自己设，设了就要求输入）
 if [ ! -f "$STAMP" ]; then
     passwd -d avery >/dev/null 2>&1 || true
-    mkdir -p /home/avery/.cache/sessions /home/avery/.local/share/avery 2>/dev/null || true
-    chown -R avery:avery /home/avery/.cache /home/avery/.local 2>/dev/null || true
+    # 不写死 /home/avery（v106 修）：用户主目录被改过时会建错地方
+    AHOME=$(getent passwd avery | cut -d: -f6)
+    [ -n "$AHOME" ] && [ -d "$AHOME" ] || AHOME=/home/avery
+    mkdir -p "$AHOME/.cache/sessions" "$AHOME/.local/share/avery" 2>/dev/null || true
+    chown -R avery:avery "$AHOME/.cache" "$AHOME/.local" 2>/dev/null || true
     date > "$STAMP"
 fi
 exit 0

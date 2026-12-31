@@ -382,7 +382,7 @@ class ThumbPopup(Gtk.Window):
             # 胶囊只做"关窗口"，不替用户杀进程（彻底结束走任务管理器，v106 定稿）
             L.spawn("wmctrl -i -c %s" % self.wid)
         else:
-            L.spawn("wmctrl -i -r %s -b add,hidden" % self.wid)
+            self.dock.minimize(self.wid)
         self.hide()
         GLib.timeout_add(400, self.dock.refresh_windows)
 
@@ -990,8 +990,27 @@ class Dock(Gtk.Window):
         sh("wmctrl -i -a %s" % wid)
         sh("wmctrl -i -R %s" % wid)
 
+    @staticmethod
+    def _dec(wid):
+        try:
+            return str(int(str(wid), 0))
+        except Exception:
+            return ""
+
     def minimize(self, wid):
+        """真正最小化：wmctrl 的 add,hidden 只是 unmaps，不算最小化状态，
+        窗口管理器/Alt+Tab 行为就不一致（"最小化有时候不对"）（v106 修）"""
+        dec = self._dec(wid)
+        if dec and sh("xdotool windowminimize %s 2>/dev/null; echo $?" % dec).endswith("0"):
+            return
         sh("wmctrl -i -r %s -b add,hidden" % wid)
+
+    def restore_min(self, wid):
+        dec = self._dec(wid)
+        if dec:
+            sh("xdotool windowmap %s 2>/dev/null" % dec)
+            sh("xdotool windowactivate %s 2>/dev/null" % dec)
+        self.restore(wid)
 
     def win_button_event(self, w, e, wid):
         if e.button == 1:
@@ -1010,17 +1029,20 @@ class Dock(Gtk.Window):
             m = Gtk.Menu()
             hidden = self.is_hidden(wid)
             items = []
+            # 菜单项既能是命令串，也能直接给函数：最小化/还原必须走同一套逻辑
             if hidden:
-                items.append(("还原窗口", "wmctrl -i -r %s -b remove,hidden; wmctrl -i -a %s" % (wid, wid)))
+                items.append(("还原窗口", lambda: self.restore_min(wid)))
             else:
-                items.append(("最小化到胶囊", "wmctrl -i -r %s -b add,hidden" % wid))
+                items.append(("最小化到胶囊", lambda: self.minimize(wid)))
             items.append(("激活到当前工作区", "wmctrl -i -a " + wid))
             # 只关窗口；要真杀进程请去任务管理器（那里能看清进程树再决定）
             items.append(("关闭窗口", "wmctrl -i -c %s" % wid))
             items.append(("彻底结束进程（打开任务管理器）", "avery-taskmgr"))
             for label, cmd in items:
                 it = Gtk.MenuItem(label=label)
-                it.connect("activate", lambda _w, c=cmd: (L.spawn(c), GLib.timeout_add(400, self.refresh_windows)))
+                it.connect("activate", lambda _w, c=cmd: (
+                    c() if callable(c) else L.spawn(c),
+                    GLib.timeout_add(400, self.refresh_windows)))
                 m.append(it)
             m.append(Gtk.SeparatorMenuItem())
             it = Gtk.MenuItem(label="固定到胶囊（右键可取消）")

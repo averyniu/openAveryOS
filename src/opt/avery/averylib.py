@@ -201,12 +201,14 @@ def parse_desktop(path):
                 if "=" in line:
                     k, v = line.split("=", 1)
                     if k in ("Name", "Name[zh_CN]", "Name[en]", "Exec", "Icon", "NoDisplay",
-                             "Terminal", "Type", "Categories", "Comment", "Comment[zh_CN]",
+                             "Terminal", "Type", "Categories", "Comment", "Comment[zh_CN]", "Hidden",
                              "GenericName", "GenericName[zh_CN]", "Keywords"):
                         d[k] = v
     except Exception:
         return None
-    if d.get("Type") != "Application" or d.get("NoDisplay") in ("true", "True"):
+    if d.get("Type") != "Application" or \
+       str(d.get("NoDisplay", "")).lower() == "true" or \
+       str(d.get("Hidden", "")).lower() == "true":
         return None
     # 之前这里拿 "zh_CN" 去和 "zh" 比，永远不相等，所以界面一直是英文名。
     base = os.path.basename(path).replace(".desktop", "").lower()
@@ -228,11 +230,17 @@ def installed_apps(ttl=60):
     if _appcache["apps"] and time.time() - _appcache["t"] < ttl:
         return _appcache["apps"]
     out, seen = [], set()
-    for p in sorted(glob.glob("/usr/share/applications/*.desktop")) + \
-             sorted(glob.glob(os.path.expanduser("~/.local/share/applications/*.desktop"))):
+    # 用户目录优先：同 id 的自定义 .desktop 应当覆盖系统那份（v106 修）
+    paths = sorted(glob.glob(os.path.expanduser("~/.local/share/applications/*.desktop"))) + \
+            sorted(glob.glob("/usr/share/applications/*.desktop"))
+    for p in paths:
+        # 按 desktop 文件 id 去重，不再按显示名去重（同名不同应用会被误删一个）
+        key = os.path.basename(p).lower()
+        if key in seen:
+            continue
         d = parse_desktop(p)
-        if d and d["_name"] not in seen:
-            seen.add(d["_name"])
+        if d:
+            seen.add(key)
             out.append(d)
     _appcache["apps"], _appcache["t"] = out, time.time()
     return out
@@ -243,7 +251,7 @@ AI_DEFAULTS = {
     "temperature": 0.4, "max_tokens": 1200, "timeout": 90,
     "org": "", "headers": "",
     "web_default": False, "think_default": False,
-    "allow_shell": True, "allow_browser": True, "allow_typing": True,
+    "allow_shell": False,   # 用户拍板：默认关闭，需在设置里显式开启 "allow_browser": True, "allow_typing": True,
     "allow_mouse": True, "auto_approve": False, "stream": True,
     "permission": "smart", "max_rounds": 10,
 }

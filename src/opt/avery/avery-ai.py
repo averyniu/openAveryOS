@@ -1001,7 +1001,14 @@ class App(Gtk.Window):
                             if len(hits) >= 30:
                                 break
                 return "匹配 %d 条：\n%s" % (len(hits), "\n".join(hits))
-            return L.run("find /home /etc /opt -maxdepth 4 -iname '*%s*' 2>/dev/null | head -30" % q)
+            # 关键词来自模型，拼进 shell 就是注入口子（v106 修）：走参数、不做 shell 展开
+            try:
+                r = subprocess.run(["find", os.path.expanduser("~"), "/etc", "/opt",
+                                    "-maxdepth", "4", "-iname", "*%s*" % q],
+                                   capture_output=True, text=True, timeout=30)
+                return "\n".join((r.stdout or "").splitlines()[:30]) or "没有找到匹配文件"
+            except Exception as e:
+                return "查找失败：%s" % e
         if name == "trash_path":
             p = os.path.expanduser(str(args.get("path", "")))
             if not os.path.exists(p):
@@ -1043,7 +1050,8 @@ class App(Gtk.Window):
 
         # ---- 屏幕 / 输入
         if name == "screenshot":
-            p = os.path.expanduser("~/图片/截图-%s.png" % time.strftime("%m%d-%H%M%S"))
+            pics = L.run("xdg-user-dir PICTURES 2>/dev/null") or os.path.expanduser("~/Pictures")
+            p = os.path.join(pics, "截图-%s.png" % time.strftime("%m%d-%H%M%S"))
             os.makedirs(os.path.dirname(p), exist_ok=True)
             L.run("xfce4-screenshooter -f -s '%s'" % p, 15)
             return "截图已保存：%s" % p

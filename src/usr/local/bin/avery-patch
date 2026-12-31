@@ -70,9 +70,14 @@ def load_pkg(path):
     try:
         with tarfile.open(path, "r:gz") as tf:
             for m in tf.getmembers():
-                name = m.name.lstrip("./")
-                if name.startswith("/") or ".." in name.split("/"):
+                # 旧写法 name.lstrip("./") 会把 "../../etc/x" 前导的点和斜杠一起吃掉，
+                # 校验通过、解包却写到了 tmp 外面（v106 修）
+                name = os.path.normpath(m.name)
+                if os.path.isabs(name) or name == ".." or name.startswith(".." + os.sep):
                     die("补丁包含非法路径：%s" % m.name)
+                # 符号链接/硬链接成员一律不收：它能指到包外，后续写入就绕过了 tmp
+                if m.issym() or m.islnk() or m.ischr() or m.isblk():
+                    die("补丁包含不支持的链接/设备成员：%s" % m.name)
             tf.extractall(tmp)
     except tarfile.TarError as e:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -152,7 +157,10 @@ def cmd_apply(args):
     run_hooks(m.get("hooks", {}).get("pre"), "装前")
 
     for item in m["files"]:
-        dst = item["path"]
+        dst = str(item["path"])
+        # 目标必须落在文件系统绝对路径内，且不允许 .. 段（否则能覆盖任意系统文件）
+        if not dst.startswith("/") or ".." in dst.split("/"):
+            die("manifest 里的目标路径不合法：%s" % dst)
         src = os.path.join(tmp, "payload", dst.lstrip("/"))
         rec = {"path": dst, "existed": os.path.exists(dst)}
         if rec["existed"]:

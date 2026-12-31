@@ -2,13 +2,35 @@
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 # 中文友好的 Wine 启动器：预置字体映射 + 屏蔽会拖垮初始化的可选组件
-export WINEDLLOVERRIDES="mscoree,mshtml="
+# 别覆盖调用方已经设的 overrides（v106 修）
+export WINEDLLOVERRIDES="mscoree,mshtml=${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES}"
+export WINEDEBUG="${WINEDEBUG:--all}"
+if ! command -v /usr/bin/wine >/dev/null 2>&1; then
+  echo "Wine 没安装（或路径不对）：请先在「软件」里安装 wine，或 sudo apt install wine64" >&2
+  exit 127
+fi
 FONT_DIR="$HOME/.wine/drive_c/windows/Fonts"
 mkdir -p "$FONT_DIR" 2>/dev/null
 for f in /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc /usr/share/fonts/truetype/arphic/uming.ttc; do
   [ -f "$f" ] && ln -sf "$f" "$FONT_DIR/$(basename "$f")" 2>/dev/null
 done
+# 前缀建不起来时不要硬起 wine：否则只会弹 0x80004002 之类的错误框，
+# 用户看到的是一堆方块字（v106 修）
 if [ ! -d "$HOME/.wine/drive_c/windows" ]; then
-  /usr/bin/wineboot -i >/dev/null 2>&1 || true
+  if ! out=$(/usr/bin/wineboot -i 2>&1); then
+    echo "Wine 前缀初始化失败，已停止启动：" >&2
+    echo "$out" | tail -8 >&2
+    echo "建议：rm -rf ~/.wine 后重试；虚拟机里还需要 32 位运行库（dpkg --add-architecture i386）。" >&2
+    exit 3
+  fi
+fi
+# 中文字体替换：只软链字体文件，wine 仍会用 Tahoma 等拉丁字体渲染中文 → 方块
+if command -v /usr/bin/wine >/dev/null 2>&1 && [ ! -f "$HOME/.wine/.avery-fonts" ]; then
+  for r in "Tahoma=Noto Sans CJK SC" "MS Shell Dlg=Noto Sans CJK SC" \
+           "MS Shell Dlg 2=Noto Sans CJK SC" "SimSun=Noto Sans CJK SC"; do
+    k=${r%%=*}; v=${r#*=}
+    /usr/bin/wine reg add "HKCU\\Software\\Wine\\Fonts" /v "$k" /d "$v" /f >/dev/null 2>&1 || true
+  done
+  : > "$HOME/.wine/.avery-fonts" 2>/dev/null || true
 fi
 exec /usr/bin/wine "$@"

@@ -47,7 +47,8 @@ fi
 name=$(ps -p "$pid" -o comm= 2>/dev/null)
 # 系统组件不从这里结束，否则一按就是黑屏或没任务栏
 case "$name" in
-  avery-dock|xfwm4|xfdesktop|avery-lockscreen|systemd|Xorg)
+  avery-dock*|avery-desktop-icons*|avery-guard*|avery-lockscreen*|avery-session*|\
+  xfwm4|xfdesktop|xfce4-panel|light-locker|systemd|Xorg|dbus-daemon)
     notify-send "Avery 任务管理器" "$name 是系统组件，已改为只关这个窗口"
     wmctrl -i -c "$wid" 2>/dev/null
     exit 0 ;;
