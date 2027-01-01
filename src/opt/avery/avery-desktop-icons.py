@@ -59,8 +59,21 @@ def hidden_items():
 
 
 def find_icon(name):
+    # 自研图标优先按绝对路径 / /usr/share/icons/avery/<name>.png 直读：
+    # 该目录不是 GTK 主题的一部分，只靠 IconTheme.lookup_icon 会漏掉并退回蓝色占位菱形（v112）。
+    if name:
+        for p in ([name] if name.startswith("/") else []) + [
+            os.path.join("/usr/share/icons/avery", name + ".png")
+        ]:
+            if os.path.isfile(p):
+                try:
+                    return GdkPixbuf.Pixbuf.new_from_file_at_scale(p, ICON, ICON, True)
+                except Exception:
+                    pass
     theme = Gtk.IconTheme.get_default()
     for n in (name, name + "-symbolic"):
+        if not n:
+            continue
         info = theme.lookup_icon(n, ICON, 0)
         if info:
             try:

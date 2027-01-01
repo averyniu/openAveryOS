@@ -235,6 +235,9 @@ assert 'avery-desktop-start' in C('cloud/entry.sh'), '云端入口未复用整�
 assert 'ICON_THEME' in tune and 'index.theme' in tune, 'avery-tune 未做图标主题可用性探测'
 assert '"-symbolic"' in R('opt/avery/averylib.py'), '图标解析未支持 symbolic 回退'
 assert '"-symbolic"' in dk, '胶囊图标未支持 symbolic 回退'
+assert '/usr/share/icons/avery' in R('opt/avery/avery-desktop-icons.py'), \
+    '桌面图标未直读自研图标目录'
+assert 'windowactivate' in C('cloud/cloud_smoke.py'), '云端冒烟缺少黑帧重试保护'
 assert os.path.isfile(os.path.join(ROOT, 'scripts/gen-icons.py')), '缺少自研图标生成脚本'
 _bad_png = []
 for _root, _dirs, _files in os.walk(os.path.join(ROOT, 'src')):

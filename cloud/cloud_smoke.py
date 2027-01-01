@@ -218,9 +218,17 @@ def show_app(name, title, cmd, tag, settle=1.6):
     if not w:
         close_proc(PROCS[-1])
         return None, None, 0
+    sh(["xdotool", "windowactivate", "--sync", w["id"]], timeout=8)
     time.sleep(settle)
     w = find_win(title) or w
     path, n = shot("shot-%s.png" % tag)
+    # Xvfb 根窗口偶发抓到全黑帧：重激活 + 重试，最多 3 次，仍黑才判失败
+    for _ in range(3):
+        if n > 8:
+            break
+        sh(["xdotool", "windowactivate", "--sync", w["id"]], timeout=8)
+        time.sleep(0.8)
+        path, n = shot("shot-%s.png" % tag)
     close_win(w)
     time.sleep(0.3)
     if p.poll() is None:
