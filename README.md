@@ -10,8 +10,9 @@
 
 - **发布页（推荐）**：[Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest) —— 下载最新版源码包与增量补丁
 - **最新源码 ZIP**：[main 分支源码](https://github.com/averyniu/openAveryOS/archive/refs/heads/main.zip)
-- **已安装 7.1 的系统在线升级**：下载对应版本的 `.avgpatch` 补丁后执行
-  `sudo avery-patch apply openAveryOS-7.1.1-v109.avgpatch`（自动备份，可用 `sudo avery-patch rollback last` 回滚）
+- **已安装 7.x 的系统在线升级**：在发布页下载对应版本的 `.avgpatch` 补丁后执行
+  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.2.0-v110.avgpatch`；
+  自动备份，可用 `sudo avery-patch rollback last` 回滚）
 - 完整安装镜像（ISO / qcow2，约数 GB）请在 [Releases](https://github.com/averyniu/openAveryOS/releases) 页按版本选择下载
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
