@@ -28,6 +28,9 @@ python3 "$SELF/smoke.py" | tail -1 || fail=1
 echo "== 4) 关键函数"
 python3 "$SELF/smoke2b.py" || fail=1
 
+echo "== 5) Wine 兼容层实测"
+bash "$SELF/wine-smoke.sh" || fail=1
+
 echo "== 结果"
 [ $fail -eq 0 ] && echo "全部自检通过" || echo "有失败项"
 exit $fail

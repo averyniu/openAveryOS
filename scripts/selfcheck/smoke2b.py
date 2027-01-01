@@ -168,3 +168,22 @@ assert 'GenericName[zh_CN]") if lang == "zh_CN"' in R('opt/avery/averylib.py'), 
     'GenericName 中文判断仍写错'
 assert 're.fullmatch(r"[A-Za-z0-9._-]{1,80}", pid)' in pt, 'rollback id 仍未校验'
 print("   v109: 崩溃路径/胶囊开关/分辨率/截图/长对话/补丁路径 OK")
+
+# ---- v110 新增：Wine 兼容层（文件关联 / 启动器 / 安装器） ----
+wd = R('usr/share/applications/avery-wine.desktop')
+assert 'Exec=avery-wine %f' in wd and 'application/vnd.microsoft.portable-executable;' in wd, \
+    '缺少 .exe 的 .desktop 关联'
+mp = R('etc/xdg/mimeapps.list')
+assert 'application/vnd.microsoft.portable-executable=avery-wine.desktop' in mp, \
+    'mimeapps 没把 PE 默认指向 Wine'
+aw = R('usr/local/bin/avery-wine')
+assert '--test' in aw and 'AVERY_WINE_OK' in aw and '--init' in aw, \
+    'avery-wine 缺少初始化/自检子命令'
+assert 'wineboot -i' in aw and 'drive_c/windows/Fonts' in aw, 'avery-wine 初始化流程不完整'
+cp = R('opt/avery/avery-compat.py')
+assert '测试运行' in cp and '运行 .exe' in cp and 'avery-wine --init' in cp, \
+    '兼容层界面缺少测试/运行入口'
+assert 'xdg-mime default avery-wine.desktop' in cp, '安装后没注册 .exe 默认关联'
+assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/wine_hello.c')), '缺少 Wine 实测 hello 源码'
+assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/wine-smoke.sh')), '缺少 Wine 实测脚本'
+print("   v110: Wine 关联/启动器/兼容层界面 OK")

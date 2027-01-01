@@ -1,50 +1,150 @@
 #!/bin/bash
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-# 中文友好的 Wine 启动器：预置字体映射 + 屏蔽会拖垮初始化的可选组件
-# 别覆盖调用方已经设的 overrides（v106 修）
-# 注意：WINEDLLOVERRIDES 里 "dll=" 表示禁用这个可选组件。
-# 旧写法把已存在的值拼在等号后面，等于造出 "mscoree,mshtml=winemenubuilder=d" 这种非法值，
-# wine 会整段忽略，.NET/mshtml 照样拖初始化。正确做法是把它"前置"到调用方已有的规则前面。
+#
+# openAveryOS Wine 兼容层启动器
+#   avery-wine <程序.exe> [参数...]   用 Wine 运行 Windows 程序（.exe / .msi）
+#   avery-wine --init                 初始化 / 修复 Wine 前缀（首次运行会自动调用）
+#   avery-wine --test                 自检：用内置 cmd 验证 PE 加载与输出是否正常
+#   avery-wine --version              显示 Wine 版本
+#
+# 中文友好：预置字体映射（CJK 字体 + 注册表替换），屏蔽会拖垮初始化的可选组件。
+# 旧版把 WINEDLLOVERRIDES 拼在已有值之后（"x=y,z=d" 非法），这里始终前置。
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree,mshtml="
 export WINEDEBUG="${WINEDEBUG:--all}"
-if ! command -v /usr/bin/wine >/dev/null 2>&1; then
-  echo "Wine 没安装（或路径不对）：请先在「软件」里安装 wine，或 sudo apt install wine64" >&2
+set -u
+
+# 没有图形显示时（自动化测试 / 纯控制台），有 xvfb-run 就借一个虚拟屏，
+# 避免 wine 的 explorer/systray 报 "no driver could be loaded" 干扰输出。
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] \
+   && [ -z "${AVERY_WINE_XVFB:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
+  export AVERY_WINE_XVFB=1
+  exec xvfb-run -a "$0" "$@"
+fi
+
+WINE_BIN="$(command -v wine || true)"
+if [ -z "$WINE_BIN" ] || [ ! -x "$WINE_BIN" ]; then
+  echo "Wine 没安装（或路径不对）。" >&2
+  echo "请在「兼容层（Wine / 安卓）」里一键安装，或执行：" >&2
+  echo "  sudo dpkg --add-architecture i386 && sudo apt-get update && sudo apt-get install -y wine64 wine32:i386" >&2
   exit 127
 fi
+
 # 尊重用户自己的 WINEPREFIX（旧版一律写死 ~/.wine，配了前缀的人会用错目录）
 PREFIX="${WINEPREFIX:-$HOME/.wine}"
+export WINEPREFIX="$PREFIX"
 FONT_DIR="$PREFIX/drive_c/windows/Fonts"
-mkdir -p "$FONT_DIR" 2>/dev/null
-for f in /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc /usr/share/fonts/truetype/arphic/uming.ttc; do
-  [ -f "$f" ] && ln -sf "$f" "$FONT_DIR/$(basename "$f")" 2>/dev/null
-done
-# 前缀建不起来时不要硬起 wine：否则只会弹 0x80004002 之类的错误框，
-# 用户看到的是一堆方块字（v106 修）
-if [ ! -d "$PREFIX/drive_c/windows" ]; then
-  if ! out=$(/usr/bin/wineboot -i 2>&1); then
-    echo "Wine 前缀初始化失败，已停止启动：" >&2
-    echo "$out" | tail -8 >&2
-    echo "建议：rm -rf ~/.wine 后重试；虚拟机里还需要 32 位运行库（dpkg --add-architecture i386）。" >&2
-    exit 3
-  fi
-fi
-# 中文字体替换：只软链字体文件，wine 仍会用 Tahoma 等拉丁字体渲染中文 → 方块
 MARK="$PREFIX/.avery-fonts"
-if command -v /usr/bin/wine >/dev/null 2>&1 && [ ! -f "$MARK" ]; then
-  okc=0
-  for r in "Tahoma=Noto Sans CJK SC" "MS Shell Dlg=Noto Sans CJK SC" \
-           "MS Shell Dlg 2=Noto Sans CJK SC" "SimSun=Noto Sans CJK SC"; do
-    k=${r%%=*}; v=${r#*=}
-    if /usr/bin/wine reg add "HKCU\\Software\\Wine\\Fonts" /v "$k" /d "$v" /f >/dev/null 2>&1; then
-      okc=$((okc+1))
+
+usage() {
+  cat <<'EOF'
+用法：
+  avery-wine 程序.exe [参数...]   运行 Windows 程序（.msi 会自动走 msiexec）
+  avery-wine --init               初始化 / 修复 Wine 前缀与中文字体
+  avery-wine --test               自检（内置 cmd 输出 AVERY_WINE_OK 即通过）
+  avery-wine --version            显示 Wine 版本
+
+环境变量：WINEPREFIX 指定前缀目录（默认 ~/.wine），WINEDEBUG 控制日志级别。
+EOF
+}
+
+init_prefix() {
+  # 先判断前缀是否存在，再建字体目录：如果先 mkdir drive_c/windows/Fonts，
+  # 下面的 -d 判断会永远为真，wineboot 初始化就永远不会执行（v110 修）
+  if [ ! -d "$PREFIX/drive_c/windows" ]; then
+    echo "正在初始化 Wine 前缀（首次约 10~30 秒）：$PREFIX" >&2
+    local out
+    if ! out="$(wineboot -i 2>&1)"; then
+      echo "$out" | tail -8 >&2
+      echo "Wine 前缀初始化失败，已停止。建议：rm -rf \"$PREFIX\" 后重试；" >&2
+      echo "32 位程序还需要 32 位运行库（sudo dpkg --add-architecture i386）。" >&2
+      return 3
     fi
-  done
-  # 只有真的写进去了才落标记；否则下次启动继续尝试，不会"标一次就永远不修方块字"
-  if [ "$okc" -gt 0 ]; then
-    : > "$MARK" 2>/dev/null || true
-  else
-    echo "注意：中文字体映射没写进 Wine 注册表，界面可能出现方块字" >&2
+    command -v wineserver >/dev/null 2>&1 && wineserver -w >/dev/null 2>&1
   fi
+
+  mkdir -p "$FONT_DIR" 2>/dev/null
+  # 中文字体：软链进 Wine 字体目录，否则界面中文是方块
+  local f
+  for f in /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc \
+           /usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc \
+           /usr/share/fonts/truetype/arphic/uming.ttc \
+           /usr/share/fonts/truetype/wqy/wqy-zenhei.ttc; do
+    [ -f "$f" ] && ln -sf "$f" "$FONT_DIR/$(basename "$f")" 2>/dev/null
+  done
+
+  # 中文字体替换：只软链字体文件不够，wine 仍会用 Tahoma 等拉丁字体渲染中文 → 方块
+  if [ ! -f "$MARK" ]; then
+    local okc=0 r k v
+    for r in "Tahoma=Noto Sans CJK SC" "MS Shell Dlg=Noto Sans CJK SC" \
+             "MS Shell Dlg 2=Noto Sans CJK SC" "SimSun=Noto Sans CJK SC" \
+             "NSimSun=Noto Sans CJK SC" "Microsoft YaHei=Noto Sans CJK SC" \
+             "SimHei=Noto Sans CJK SC" "MingLiU=Noto Sans CJK SC"; do
+      k=${r%%=*}; v=${r#*=}
+      if "$WINE_BIN" reg add "HKCU\\Software\\Wine\\Fonts" /v "$k" /d "$v" /f >/dev/null 2>&1; then
+        okc=$((okc + 1))
+      fi
+    done
+    # 只有真的写进去了才落标记；否则下次启动继续尝试，不会"标一次就永远不修方块字"
+    if [ "$okc" -gt 0 ]; then
+      : > "$MARK" 2>/dev/null || true
+    else
+      echo "注意：中文字体映射没写进 Wine 注册表，界面可能出现方块字" >&2
+    fi
+  fi
+  return 0
+}
+
+do_test() {
+  local out ver
+  ver="$("$WINE_BIN" --version 2>/dev/null || echo wine)"
+  out="$("$WINE_BIN" cmd /c "echo AVERY_WINE_OK" 2>&1)"
+  if printf '%s' "$out" | grep -q AVERY_WINE_OK; then
+    echo "Wine 自检通过：$ver（前缀 $PREFIX）"
+    return 0
+  fi
+  echo "Wine 自检失败：内置 cmd 没有正常输出" >&2
+  printf '%s\n' "$out" | tail -5 >&2
+  return 1
+}
+
+case "${1:-}" in
+  --init)
+    init_prefix
+    exit $?
+    ;;
+  --test)
+    init_prefix || exit $?
+    do_test
+    exit $?
+    ;;
+  --version|-v)
+    "$WINE_BIN" --version
+    exit $?
+    ;;
+  ""|-h|--help)
+    usage
+    exit 0
+    ;;
+esac
+
+target="$1"; shift
+if [ ! -f "$target" ]; then
+  echo "找不到要运行的文件：$target" >&2
+  exit 2
 fi
-exec /usr/bin/wine "$@"
+
+case "$target" in
+  *.msi|*.MSI)
+    init_prefix || exit $?
+    exec "$WINE_BIN" msiexec /i "$target" "$@"
+    ;;
+esac
+
+init_prefix || exit $?
+
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  echo "提示：当前没有图形显示（DISPLAY 为空），只有控制台程序能正常运行。" >&2
+fi
+
+exec "$WINE_BIN" "$target" "$@"

@@ -55,8 +55,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 | 类别 | 现状 | 说明 |
 |---|---|---|
 | Linux 原生软件 | ✅ 已支持 | 基于 Ubuntu 24.04 软件源，`apt` / `.deb` 直接安装；AppImage 可直接运行；Flatpak 需自行 `apt install flatpak` 后添加 Flathub |
-| Windows `.exe` | ❌ 未实现 | 未预装 Wine / Proton，`.exe` 双击无法运行。规划：后续版本提供可选 Wine 兼容层 |
-| Android 应用 | ❌ 未实现 | 未集成 Waydroid，不支持安装 APK。规划：后续版本提供可选 Waydroid 镜像 |
+| Windows `.exe` | ✅ 可用（需装 Wine） | 工具箱 →「兼容层」一键安装 Wine 9（约 300 MB，可选装、不进镜像体积）；装好后在文件管理器双击 `.exe` / `.msi` 即用 `avery-wine` 启动（自动初始化前缀 + 中文字体映射）。已在 Ubuntu 24.04 基座实测 64/32 位 PE 与图形程序 |
+| Android 应用 | ⚠️ 安装器就绪，未实机验证 | 工具箱 →「兼容层」提供 Waydroid 一键安装（需内核 binder 与约 1 GB 镜像），本轮未跑通真实 APK |
 | 开机速度 | ⚠️ 模拟环境实测 120–160 秒 | QEMU 无 KVM 纯软件模拟下从加电到桌面约 120–160 秒；真机（SSD + KVM/裸机）预期更快，但**尚未真机实测**，故不承诺"30 秒开机" |
 
 ## 版本与标签

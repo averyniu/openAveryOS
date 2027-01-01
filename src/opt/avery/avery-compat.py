@@ -1,14 +1,13 @@
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""openAveryOS 兼容层安装器：Windows 程序（Wine）与安卓应用（Waydroid）。
+"""openAveryOS 兼容层：Windows 程序（Wine）与安卓应用（Waydroid）。
 
 设计取舍（如实说明）：
-- 镜像**已带 wine64/wine32 运行库**（apt 里能看到 wine 相关包），但 Wine 前缀未初始化、
-  Windows 字体未装，直接 `wine notepad` 会在虚拟机里报 rpcss 0x80004002 并弹方块字；
-  首次使用请走「Wine 兼容层」或 `avery-wine` 初始化。Waydroid 不预装
-  （需要额外 Android 镜像 ~1GB 与内核 binder）。
-- 本安装器在**联网**时一键完成安装与初始化；装完后应用菜单会出现对应入口。
-- 安装过程在终端里可见（apt / waydroid init 需要交互输出），失败会保留错误信息。
+- Wine 与 Waydroid 都是可选组件，不在镜像内预装（体积与内核依赖），本窗口一键安装。
+- Wine 装完后由 avery-wine 负责：初始化前缀、写入中文字体映射、注册 .exe 文件关联。
+  装好后在文件管理器里双击 .exe / .msi 即可运行，也可以用本窗口「运行 .exe…」。
+- 安装过程在终端里可见（apt 需要真实输出），失败会保留错误信息。
+- Waydroid 需要额外 Android 镜像（约 1GB）与内核 binder 支持。
 """
 import os
 import subprocess
@@ -16,7 +15,7 @@ import shutil
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib, Pango  # noqa: E402
+from gi.repository import Gtk, GLib  # noqa: E402
 
 HOME = os.path.expanduser("~")
 TERM = next((t for t in ("xfce4-terminal", "x-terminal-emulator", "xterm")
@@ -27,26 +26,38 @@ def has(cmd):
     return shutil.which(cmd) is not None
 
 
-def wine_status():
-    """三态描述。旧版只判断命令是否存在，于是"装了但用不了"也显示"已安装"（v106 修）"""
-    if not (has("avery-wine") or has("wine")):
-        return "未安装"
+def wine_version():
+    """返回 'wine-9.0 (Ubuntu ...)' 之类；没装或失败返回空串。"""
+    if not has("wine"):
+        return ""
     try:
-        import json as _json
-        caps = _json.load(open(os.path.expanduser("~/.config/avery/capabilities.json"),
-                               encoding="utf-8"))
-        st = (caps.get("features", {}).get("wine_exe", {}) or {}).get("state")
+        r = subprocess.run(["wine", "--version"], capture_output=True, text=True, timeout=5)
+        return (r.stdout or "").strip()
     except Exception:
-        st = None
-    if st == "limited":
-        return "已安装 · 当前为虚拟机环境，Wine 能力受限，建议真机使用"
-    if os.path.isdir(os.path.expanduser("~/.wine")):
-        return "已安装 · 前缀已初始化"
-    return "已安装 · 前缀未初始化，首次使用请先跑 avery-wine"
+        return ""
+
+
+def prefix_dir():
+    return os.environ.get("WINEPREFIX") or os.path.join(HOME, ".wine")
+
+
+def prefix_ready():
+    p = prefix_dir()
+    return os.path.isdir(os.path.join(p, "drive_c", "windows"))
+
+
+def wine_status():
+    """三态描述：未安装 / 已装但前缀未初始化 / 已就绪。"""
+    if not has("wine"):
+        return "未安装"
+    ver = wine_version() or "wine"
+    if not prefix_ready():
+        return "已安装（%s）· 前缀未初始化，点「初始化」或首次启动 .exe 时自动完成" % ver
+    return "已就绪（%s）· 双击 .exe 即可运行" % ver
 
 
 def run_in_term(title, script):
-    """在终端窗口里执行脚本，让用户看到真实安装输出。"""
+    """在终端窗口里执行脚本，让用户看到真实安装/自检输出。"""
     if not TERM:
         return False
     inner = "bash -c '%s; echo; echo 按回车关闭; read _'" % script.replace("'", "'\\''")
@@ -58,13 +69,19 @@ def run_in_term(title, script):
 STEPS = {
     "wine": {
         "name": "Wine（运行 Windows .exe）",
-        "desc": "安装 wine64 + wine32（启用 i386 架构），装完可直接双击 .exe。约 300MB。",
-        "check": lambda: has("avery-wine") or has("wine"),
+        "desc": "安装 wine64 + wine32（启用 i386 架构）与 winetricks，随后自动初始化前缀、"
+                "写入中文字体映射并自检。约 300MB。",
+        "check": lambda: has("wine"),
         "status": lambda: wine_status(),
         "cmd": ("sudo -n dpkg --add-architecture i386; sudo -n apt-get update; "
                 "sudo -n apt-get install -y --install-recommends wine64 wine32:i386 "
-                "winetricks; wine --version"),
-        "after": "已装好：应用菜单 →「Wine 兼容层」，或直接双击 .exe（中文程序建议用 avery-wine 启动）",
+                "winetricks fonts-wine; "
+                "sudo -n update-desktop-database -q /usr/share/applications 2>/dev/null; "
+                "xdg-mime default avery-wine.desktop application/x-msdownload "
+                "application/vnd.microsoft.portable-executable application/x-msdos-program "
+                "application/x-msi 2>/dev/null; "
+                "avery-wine --init && avery-wine --test; wine --version"),
+        "after": "已装好：双击 .exe 即可运行，或打开「兼容层」点「运行 .exe…」",
     },
     "waydroid": {
         "name": "Waydroid（运行安卓 APK）",
@@ -83,19 +100,21 @@ class App(Gtk.Window):
     def __init__(self):
         super().__init__(title="openAveryOS 兼容层")
         self.set_border_width(18)
-        self.set_default_size(660, 420)
+        self.set_default_size(720, 480)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.add(box)
 
         t = Gtk.Label()
-        t.set_markup("<span size='x-large' weight='bold'>兼容层安装器</span>")
+        t.set_markup("<span size='x-large' weight='bold'>兼容层</span>")
         t.set_halign(Gtk.Align.START)
         box.pack_start(t, False, False, 0)
 
         hint = Gtk.Label()
         hint.set_markup("<span size='small' foreground='#8a90a0'>"
-                        "镜像默认不预装 Wine / Waydroid（体积与内核依赖），这里一键安装。</span>")
+                        "Wine 与 Waydroid 不在镜像内预装（体积与内核依赖），这里一键安装；"
+                        "Wine 装好后可直接双击 .exe / .msi 运行。</span>")
         hint.set_halign(Gtk.Align.START)
+        hint.set_line_wrap(True)
         box.pack_start(hint, False, False, 0)
 
         self.rows = {}
@@ -109,21 +128,37 @@ class App(Gtk.Window):
             n.set_halign(Gtk.Align.START)
             d = Gtk.Label(label=info["desc"])
             d.set_line_wrap(True)
-            d.set_max_width_chars(64)
+            d.set_max_width_chars(52)
             d.get_style_context().add_class("dim-label")
             d.set_halign(Gtk.Align.START)
             st = Gtk.Label(label="")
             st.set_halign(Gtk.Align.START)
+            st.set_line_wrap(True)
             left.pack_start(n, False, False, 0)
             left.pack_start(d, False, False, 0)
             left.pack_start(st, False, False, 0)
+
+            right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             btn = Gtk.Button(label="安装")
+            btn.set_size_request(112, -1)
             btn.connect("clicked", lambda _w, k=key: self.install(k))
+            right.pack_start(btn, False, False, 0)
+            extra = {}
+            if key == "wine":
+                for lid, label, cb in (
+                        ("test", "测试运行", self.test_wine),
+                        ("run", "运行 .exe…", self.choose_exe),
+                        ("c", "打开 C 盘", self.open_cdrive)):
+                    b = Gtk.Button(label=label)
+                    b.connect("clicked", lambda _w, f=cb: f())
+                    right.pack_start(b, False, False, 0)
+                    extra[lid] = b
+
             inner.pack_start(left, True, True, 0)
-            inner.pack_end(btn, False, False, 0)
+            inner.pack_start(right, False, False, 0)
             frame.add(inner)
             box.pack_start(frame, False, False, 0)
-            self.rows[key] = (btn, st)
+            self.rows[key] = (btn, st, extra)
 
         foot = Gtk.Label(label="安装需要联网；Waydroid 还需内核支持 binder，若启动失败请查看终端输出。")
         foot.get_style_context().add_class("dim-label")
@@ -135,7 +170,7 @@ class App(Gtk.Window):
 
     def refresh(self):
         for key, info in STEPS.items():
-            btn, st = self.rows[key]
+            btn, st, extra = self.rows[key]
             try:
                 ok = info["check"]()
             except Exception:
@@ -147,15 +182,78 @@ class App(Gtk.Window):
                 except Exception:
                     detail = ""
             st.set_text("状态：" + (detail or ("已安装" if ok else "未安装")))
-            btn.set_label("已安装" if ok else "安装")
-            btn.set_sensitive(not ok)
+            if key == "wine":
+                for b in extra.values():
+                    b.set_sensitive(bool(ok))
+                if ok and not prefix_ready():
+                    btn.set_label("初始化")
+                    btn.set_sensitive(True)
+                else:
+                    btn.set_label("已安装" if ok else "安装")
+                    btn.set_sensitive(not ok)
+            else:
+                btn.set_label("已安装" if ok else "安装")
+                btn.set_sensitive(not ok)
 
     def install(self, key):
         info = STEPS[key]
+        if key == "wine" and has("wine"):
+            # 已经装过 Wine：只做前缀初始化与自检，不重复 apt
+            self.run_in_term("初始化 Wine 兼容层", "avery-wine --init && avery-wine --test")
+            GLib.timeout_add_seconds(8, self._recheck)
+            return
         if not run_in_term("安装 %s" % info["name"], info["cmd"]):
             self.info("没有可用的终端，无法显示安装过程")
             return
         GLib.timeout_add_seconds(8, self._recheck)
+
+    def test_wine(self):
+        if not has("wine"):
+            self.info("Wine 还没安装，请先点「安装」。")
+            return
+        self.run_in_term("Wine 自检", "avery-wine --init && avery-wine --test")
+        GLib.timeout_add_seconds(6, self._recheck)
+
+    def choose_exe(self):
+        if not has("wine"):
+            self.info("Wine 还没安装，请先点「安装」再运行 .exe。")
+            return
+        dlg = Gtk.FileChooserDialog(title="选择 Windows 程序", transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "运行", Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Windows 程序 (*.exe, *.msi)")
+        for pat in ("*.exe", "*.EXE", "*.msi", "*.MSI"):
+            f.add_pattern(pat)
+        dlg.add_filter(f)
+        path = None
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+        dlg.destroy()
+        if path:
+            self.spawn_wine(path)
+
+    def spawn_wine(self, path):
+        try:
+            logdir = os.path.join(HOME, ".cache", "avery")
+            os.makedirs(logdir, exist_ok=True)
+            with open(os.path.join(logdir, "wine-last.log"), "wb") as log:
+                subprocess.Popen(["avery-wine", path], start_new_session=True,
+                                 stdout=log, stderr=log)
+        except Exception as e:
+            self.info("启动失败：%s" % e)
+
+    def open_cdrive(self):
+        p = os.path.join(prefix_dir(), "drive_c")
+        if not os.path.isdir(p):
+            self.info("Wine 前缀还没初始化。先点「测试运行」完成初始化。")
+            return
+        opener = shutil.which("thunar") or shutil.which("xdg-open")
+        if not opener:
+            self.info("C 盘目录：%s" % p)
+            return
+        subprocess.Popen([opener, p], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _recheck(self):
         self.refresh()

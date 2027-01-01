@@ -1,5 +1,16 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.2.0 更新：Wine 兼容层实装（v110，2027-01-01）
+
+- **Wine 兼容层落地**：「兼容层」一键安装 Wine 9（wine64 + wine32:i386 + winetricks + 中文字体）；装完自动初始化前缀、写中文字体映射并自检。
+- **`.exe` 双击可用**：新增 `avery-wine.desktop`（PE/MSI MIME 关联）与 `/etc/xdg/mimeapps.list` 默认关联，文件管理器双击 `.exe` / `.msi` 直接走 `avery-wine`；`.msi` 自动交给 `msiexec`。
+- **`avery-wine` 增强**：支持 `--init` / `--test` / `--version`；自动初始化前缀（修正“先建字体目录导致 wineboot 永不执行”）；CJK 字体映射扩展到 Tahoma / MS Shell Dlg / SimSun / 微软雅黑 / 黑体 / 明体；无图形显示时自动借 `xvfb-run`。
+- **兼容层界面**：状态显示 Wine 版本与前缀是否就绪；新增「测试运行」「运行 .exe…」「打开 C 盘」入口，安装后自动初始化 + 自检。
+- **实测结果**（Ubuntu 24.04 基座 + Wine 9.0）：64 位与 32 位真实 PE 可执行文件输出 `AVERY_WINE_HELLO_OK` 并返回 0；`wine notepad` 图形程序正常启动；`avery-wine --test` 通过。实测已固化到 `scripts/selfcheck/wine-smoke.sh`（未装 Wine 的机器自动 SKIP），`verify.sh` 全部通过。
+- **下载**：见 [Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest)（源码包 + `openAveryOS-7.2.0-v110.avgpatch` 增量补丁）。
+
+---
+
 ## 7.1.1 维护更新（v109，2027-01-01）
 
 - **设置页崩溃修复**：文件共享开关、查看登录记录、卸载确认、清空回收站 4 处 `AttributeError`（`L.CONF`、`self.win`、`render_apps`）已修。
@@ -46,7 +57,7 @@ openAveryOS-7.qcow2      7370899456 B   143c7dcfcb64f7f2bdb9f374ab2d81cd61135bc7
 | --- | --- |
 | 开机默认中文输入法 | 开机后仍是 English 状态，点一次胶囊「输入法」或按 `Ctrl+Space` 即切中文，之后全局保持 |
 | 30 秒开机 | 未达成。QEMU 纯软件模拟 40–60 秒，真机 SSD 未实测 |
-| Wine 跑 .exe、Waydroid 跑 APK | 安装器就绪，尚未跑通真实程序 |
+| Wine 跑 .exe、Waydroid 跑 APK | 安装器就绪，尚未跑通真实程序（Wine 已于 7.2.0 实测跑通；Waydroid 仍未验证） |
 | `Ctrl+Alt+Q` | 第一次按常常不生效，需要再按一次 |
 
 ## 怎么改、怎么重新出镜像

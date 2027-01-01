@@ -1,0 +1,15 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Name=用 Wine 运行 Windows 程序
+Name[zh_CN]=用 Wine 运行 Windows 程序
+Comment=通过 openAveryOS Wine 兼容层启动 .exe / .msi（含中文字体映射）
+Exec=avery-wine %f
+Icon=wine
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;Emulator;
+MimeType=application/x-msdos-program;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;

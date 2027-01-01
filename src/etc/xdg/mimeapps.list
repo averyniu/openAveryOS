@@ -21,3 +21,8 @@ application/pdf=org.gnome.Evince.desktop
 application/zip=org.gnome.FileRoller.desktop
 x-scheme-handler/http=firefox.desktop
 x-scheme-handler/https=firefox.desktop
+# Windows 程序：交给 Wine 兼容层（装好 Wine 后双击 .exe / .msi 直接运行）
+application/x-msdownload=avery-wine.desktop
+application/vnd.microsoft.portable-executable=avery-wine.desktop
+application/x-msdos-program=avery-wine.desktop
+application/x-msi=avery-wine.desktop
