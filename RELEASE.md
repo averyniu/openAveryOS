@@ -22,6 +22,21 @@
 
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.3.4 整机镜像（v115 随版，2027-01-01）
+
+Release v7.3.4 资产区新增 x86_64 整机镜像（含 v115 全部修复，`scripts/build-full-images.sh` 全自动构建）：
+
+- `openAveryOS-7.3.4-x86_64.iso`（1,390,837,760 B）
+- `openAveryOS-7.3.4-x86_64.qcow2`（1,389,887,488 B，20 GiB 虚拟盘）
+
+**实机验证（QEMU x86_64，TCG）**：
+- qcow2 直启：开机 → 自动登录 → 完整桌面（壁纸/桌面图标/胶囊任务栏/时钟）全部正常，约 100 秒进入稳定桌面。
+- ISO live：Live 会话完整进桌面，胶囊任务栏正常显示（本版修复后，旧版"TCG 下 live 胶囊不显示"的已知项一并消除）。
+
+**本版构建修复一个关键 Bug**：构建脚本 mksquashfs 带 `-e` 排除 `/dev /run /sys /proc`，
+导致 squashfs 根目录缺失这些空目录，casper 挂载 `/root/dev` 失败直接进 emergency shell
+（Live 无法启动）。已改为不带排除（rootfs 中的静态设备节点保留），并在 QEMU 实测确认修复。
+
 ## 7.3.2 整机镜像（v113 随版，2027-01-01）
 
 Release v7.3.2 资产区新增 x86_64 整机镜像（由 `scripts/build-full-images.sh` 全自动构建）：
