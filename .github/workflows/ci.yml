@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  static:
+    name: 静态检查与断言
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装检查工具
+        run: pip install pyflakes
+
+      - name: Python 全量编译（含入口脚本）
+        run: |
+          set -e
+          find src/opt/avery scripts -name '*.py' -print0 | xargs -0 -n1 python3 -m py_compile
+          echo "✓ 全部 .py 编译通过"
+
+      - name: pyflakes（未使用导入/变量）
+        run: |
+          set -e
+          python3 -m pyflakes src/opt/avery/*.py scripts/*.py scripts/selfcheck/*.py
+          echo "✓ pyflakes 全绿"
+
+      - name: shellcheck（warning 级以上）
+        run: |
+          set -e
+          while IFS= read -r -d '' f; do
+            shellcheck -S warning "$f"
+          done < <(find scripts src -name '*.sh' -print0)
+          echo "✓ shellcheck 全绿"
+
+      - name: 入口脚本语法（按 shebang 区分 bash/python）
+        run: |
+          set -e
+          status=0
+          while IFS= read -r -d '' f; do
+            if head -1 "$f" | grep -q python3; then
+              python3 -m py_compile "$f" || { echo "✗ $f 编译失败"; status=1; }
+            else
+              bash -n "$f" 2>/dev/null || { echo "✗ $f 语法错误"; status=1; }
+            fi
+          done < <(find src/usr/local/bin -maxdepth 1 -type f -print0)
+          exit $status
+
+      - name: audit.sh（命令引用/启动项/XML/许可头 7 项）
+        run: bash scripts/audit.sh
+
+      - name: smoke2b（v109–v114 修复断言 + avery-patch E2E）
+        run: |
+          set -e
+          python3 scripts/selfcheck/smoke2b.py
+          echo "✓ smoke2b 全部断言通过"
+
+      - name: 清理测试残留
+        if: always()
+        run: |
+          rm -rf /tmp/avery-e2e-smoke2b /var/lib/avery/patches /tmp/averypack-* /tmp/averypatch-* || true
