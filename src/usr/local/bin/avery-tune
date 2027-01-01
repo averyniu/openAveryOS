@@ -20,8 +20,17 @@ x() {
 # xfconfd 不响应时，逐个 monitor 写入会把脚本拖死：先探一次，死了就跳过
 XFCONF_OK=0; timeout 2 xfconf-query -c xfce4-desktop -p /backdrop >/dev/null 2>&1; [ $? -le 1 ] && XFCONF_OK=1
 
-# ---- 外观：Papirus 图标 + Noto 中文字体
-x xsettings /Net/IconThemeName string Papirus
+# ---- 外观：图标主题按实际安装情况选择 + Noto 中文字体
+# 原来无条件写 Papirus：系统没装 Papirus 时，GTK 查不到主题会直接退回占位图标
+# （桌面「系统设置 / AI 助手 / 工具箱」全是菱形），v112 改为探测可用主题后再写。
+ICON_THEME=""
+for _t in Papirus Adwaita hicolor; do
+  if [ -f "/usr/share/icons/$_t/index.theme" ] || [ -f "$HOME/.icons/$_t/index.theme" ]; then
+    ICON_THEME="$_t"; break
+  fi
+done
+[ -n "$ICON_THEME" ] || ICON_THEME="Adwaita"
+x xsettings /Net/IconThemeName string "$ICON_THEME"
 x xsettings /Net/ThemeName string Greybird
 x xsettings /Gtk/FontName string "Noto Sans CJK SC 10"
 x xsettings /Gtk/MonospaceFontName string "Noto Sans Mono CJK SC 10"

@@ -1,0 +1,13 @@
+.git
+.gitignore
+dist
+build
+out
+**/__pycache__
+*.pyc
+*.pyo
+*.avgpatch
+*.iso
+*.qcow2
+*.img
+cloud-out

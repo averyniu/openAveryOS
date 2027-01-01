@@ -6,6 +6,6 @@ Name=应用权限
 Name[zh_CN]=应用权限
 Comment=管理软件对摄像头、麦克风、文件、网络的授权
 Exec=avery-permctl gui
-Icon=preferences-system-privacy
+Icon=avery-permctl
 Terminal=false
 Categories=System;Settings;Security;

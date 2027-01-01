@@ -915,6 +915,12 @@ class Dock(Gtk.Window):
                 px = L.icon_pix(n, size)
                 if px:
                     return px
+            elif not n.startswith("/") and not n.startswith("avery") \
+                    and theme is not None and theme.has_icon(n + "-symbolic"):
+                # 老图标名只剩 symbolic 版（新版 Adwaita / Papirus）：照样用
+                px = L.icon_pix(n, size)
+                if px:
+                    return px
             elif n.startswith("avery"):
                 px = L.icon_pix(n, size)
                 if px:

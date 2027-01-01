@@ -412,8 +412,15 @@ def icon_pix(name, size):
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk
         theme = Gtk.IconTheme.get_default()
-        if name and theme.has_icon(name):
-            px = theme.load_icon(name, size, Gtk.IconLookupFlags.FORCE_SIZE)
+        # 新版 Adwaita / Papirus 把不少老图标名改成了纯符号版（只有 *-symbolic），
+        # 直接查原名会命中不到 → 再按「原名 + -symbolic」试一次（v112）。
+        cands = [name] + ([name + "-symbolic"] if name and not name.startswith("/")
+                          and not name.startswith("avery") else [])
+        for cn in cands:
+            if cn and theme.has_icon(cn):
+                px = theme.load_icon(cn, size, Gtk.IconLookupFlags.FORCE_SIZE)
+                if px:
+                    break
         if not px:
             for fb in ("application-x-executable", "system-run"):
                 if theme.has_icon(fb):

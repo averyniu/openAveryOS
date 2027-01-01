@@ -11,8 +11,10 @@
 - **发布页（推荐）**：[Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest) —— 下载最新版源码包与增量补丁
 - **最新源码 ZIP**：[main 分支源码](https://github.com/averyniu/openAveryOS/archive/refs/heads/main.zip)
 - **已安装 7.x 的系统在线升级**：在发布页下载对应版本的 `.avgpatch` 补丁后执行
-  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.3.0-v111.avgpatch`；
+  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.3.0-v112.avgpatch`；
   自动备份，可用 `sudo avery-patch rollback last` 回滚）
+- **云端运行包**：[cloud/（Dockerfile + 一键脚本 + 自动化冒烟）](cloud/README.md)，
+  `bash cloud/run-cloud.sh` 即可在任意装了 Docker 的云端/CI 机器上把整套系统跑起来并出截图报告
 - 完整安装镜像（ISO / qcow2，约数 GB）请在 [Releases](https://github.com/averyniu/openAveryOS/releases) 页按版本选择下载
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
@@ -94,6 +96,19 @@ scripts/                构建与打包辅助脚本
 见 `docs/BUILD.md`。要点：在 Ubuntu 24.04 上准备一个 ext4 分区镜像 →
 `scripts/inject.sh` 注入 `src/` → 组装 MBR/分区表 → `qemu-img convert` 出 qcow2 →
 `docs/BUILD.md` 的 ISO 章节出可引导 ISO。
+
+## 云端运行（无需 KVM / 显示器）
+
+没有虚拟化或图形硬件的云端机器，可以用 Docker + Xvfb 跑起与整机**同一入口**
+（`/usr/local/bin/avery-desktop-start`）的真实桌面会话，并自动开窗、落笔、截图、出报告：
+
+```bash
+bash cloud/run-cloud.sh            # 构建镜像 + 跑冒烟，产物在 cloud-out/
+bash cloud/run-cloud.sh serve      # 常驻会话，容器内可继续操作
+```
+
+详见 [cloud/README.md](cloud/README.md)。云端镜像用于验证系统层与界面交互，不替代
+QEMU 整机启动测试；容器里没有内核 binder / Wine 多架构，因此 APK 与 .exe 实测仍需实机。
 
 ## 第三方组件与合规
 

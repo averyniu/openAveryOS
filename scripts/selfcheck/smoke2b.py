@@ -220,3 +220,29 @@ assert 'avery-menu.xml >/dev/null' in tune and '\n  -s /etc/xdg' not in tune, \
     '调优脚本的菜单路径仍被写成 -s 字面量'
 assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/gui_smoke.py')), '缺少 GUI 冒烟脚本'
 print("   v111: 白板/胶囊/安卓层/架构自适应 OK")
+
+# ---- v112 新增：云端容器化运行 + 图标缺失修复 ----
+for cf in ('cloud/Dockerfile', 'cloud/entry.sh', 'cloud/cloud_smoke.py',
+           'cloud/run-cloud.sh', 'cloud/README.md', '.dockerignore'):
+    assert os.path.isfile(os.path.join(ROOT, cf)), '缺少云端运行文件：' + cf
+def C(rel):
+    return open(os.path.join(ROOT, rel), encoding='utf-8').read()
+
+cdf = C('cloud/Dockerfile')
+assert 'librsvg2-common' in cdf and 'adwaita-icon-theme' in cdf, \
+    '云端镜像缺少 svg 图标加载器或图标主题'
+assert 'avery-desktop-start' in C('cloud/entry.sh'), '云端入口未复用整机桌面会话入口'
+assert 'ICON_THEME' in tune and 'index.theme' in tune, 'avery-tune 未做图标主题可用性探测'
+assert '"-symbolic"' in R('opt/avery/averylib.py'), '图标解析未支持 symbolic 回退'
+assert '"-symbolic"' in dk, '胶囊图标未支持 symbolic 回退'
+assert os.path.isfile(os.path.join(ROOT, 'scripts/gen-icons.py')), '缺少自研图标生成脚本'
+_bad_png = []
+for _root, _dirs, _files in os.walk(os.path.join(ROOT, 'src')):
+    for _fn in _files:
+        if _fn.lower().endswith('.png'):
+            _fp = os.path.join(_root, _fn)
+            with open(_fp, 'rb') as _fh:
+                if _fh.read(8) != b'\x89PNG\r\n\x1a\n':
+                    _bad_png.append(_fp)
+assert not _bad_png, '存在损坏的 PNG 图标：' + ', '.join(_bad_png[:5])
+print("   v112: 云端镜像/图标修复 OK")
