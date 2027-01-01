@@ -15,7 +15,10 @@
   自动备份，可用 `sudo avery-patch rollback last` 回滚）
 - **云端运行包**：[cloud/（Dockerfile + 一键脚本 + 自动化冒烟）](cloud/README.md)，
   `bash cloud/run-cloud.sh` 即可在任意装了 Docker 的云端/CI 机器上把整套系统跑起来并出截图报告
-- 完整安装镜像（ISO / qcow2，约数 GB）请在 [Releases](https://github.com/averyniu/openAveryOS/releases) 页按版本选择下载
+- **整机镜像（x86_64）**：[Release v7.3.2 资产区](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.2) 提供
+  `openAveryOS-7.3.2-x86_64.iso`（Live 体验/安装盘，BIOS+UEFI）与
+  `openAveryOS-7.3.2-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
+  已在 QEMU 实机开机验证（自动登录进桌面）；自建见 `scripts/build-full-images.sh` 与 `docs/BUILD.md`
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
 > **必须以相同协议开源**，并保留作者署名与许可证全文。

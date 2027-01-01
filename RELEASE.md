@@ -1,5 +1,21 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.3.2 整机镜像（v113 随版，2027-01-01）
+
+Release v7.3.2 资产区新增 x86_64 整机镜像（由 `scripts/build-full-images.sh` 全自动构建）：
+
+- `openAveryOS-7.3.2-x86_64.iso`（1,391,200,256 B）
+  sha256 `d799d95a02aa31d929409bf8be242601fcaf9c7964ba3007e51d6755b8511187`
+  Live 体验/安装盘：BIOS + UEFI 双引导，casper 直接起桌面，菜单含"安全模式（nomodeset）"。
+- `openAveryOS-7.3.2-x86_64.qcow2`（20 GiB 虚拟盘）
+  sha256 见 Release 资产 digest；GRUB→内核 6.8 → systemd → lightdm 自动登录 avery → 自研桌面。
+- 内容：Ubuntu 24.04 基座 + Xfce 组件 + 自研桌面全套（v109–v113 全部修复）+
+  fcitx5 中文输入 + NetworkManager + ufw + Noto Sans CJK。
+- **已验证（QEMU TCG 实机开机）**：qcow2 自动登录进桌面，欢迎向导/桌面图标/胶囊任务栏/时钟全部正常；
+  ISO live 起桌面，壁纸与全套品牌图标正常。
+- **已知问题**：ISO live 在 QEMU TCG 下胶囊与欢迎向导窗口可能不显示（进程正常运行，安装盘无此问题）；
+  真机引导请在物理机/带 KVM 的环境复验。
+
 ## 7.3.2 稳健性优化（v113，2027-01-01）
 
 - **本地 AI 网关修复**：`avery-local-api` 的令牌文件存在但内容为空/损坏时，旧版 `O_EXCL` 新建会 `FileExistsError` 直接崩掉整个网关；改为原子覆写并重新发放令牌。用量统计对被写坏的非数字计数做了归一化，不再丢那一笔用量。

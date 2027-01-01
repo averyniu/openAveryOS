@@ -3,6 +3,30 @@
 ## 0. 环境
 Ubuntu 24.04，需要：`qemu-utils e2fsprogs debugfs mtools squashfs-tools xorriso grub-pc-bin isolinux syslinux-utils python3-gi`。
 
+## 0.1 一键整机构建（推荐）
+v7.3.2 起提供全自动脚本（debootstrap 基座 → 装包 → 注入 → qcow2 → Live ISO → 开机验证），
+不需要 KVM / loop 设备 / 预置 Ubuntu 基座：
+
+```bash
+sudo bash scripts/build-full-images.sh
+```
+
+产物：`build/openAveryOS-7.3.2-x86_64.qcow2`（安装盘）与 `build/openAveryOS-7.3.2-x86_64.iso`（Live ISO）。
+v113/7.3.2 的官方 Release 资产即由该脚本在本仓库 CI 沙箱（无 KVM，TCG 验证）构建。
+
+### 构建机踩坑备忘（2027-01-01 实战记录）
+1. `mksquashfs` **不要**用 `-e proc -e sys -e dev -e run` 排除挂载点：live 根里没有这些
+   目录时 casper 会 `mount: mounting /dev on /root/dev failed` 直接进 emergency shell。
+   正确做法是打 squashfs 前先卸载 chroot 内挂载，让空目录原样进 squashfs。
+2. qcow2 的 GRUB BIOS 引导：`grub-mkimage` 生成的 core.img 必须内嵌
+   `normal configfile linux echo search* test gzio boot` 等模块，只嵌 `biosdisk part_msdos ext2`
+   会卡在 `Entering rescue mode`（磁盘镜像里没有 `/boot/grub/i386-pc` 模块目录时）。
+3. chroot 内 dpkg/apt 中断后，先 `dpkg --configure -a`；预写 `casper.conf` 会触发 conffile
+   交互询问，装包统一加 `-o Dpkg::Options::="--force-confold"`。
+4. 装完内核 `update-initramfs` 在无 zstd 的 chroot 里会退回 gzip，属正常（casper 仍可用）。
+5. `qemu-img convert` 前**不要**让 QEMU 写过输出文件：guest systemd 开机会写日志，
+   导致 qcow2 体积/哈希变化——上传前必须重新 convert 得到纯净镜像。
+
 ## 1. 准备分区镜像
 ```bash
 truncate -s 20G build/part30.img
