@@ -263,3 +263,44 @@ assert 'def run(argv' in _st, 'settings 缺少列表参数版 run 助手'
 assert "shlex.quote" in _st, 'settings 的 du 家目录未做 shlex.quote'
 assert 'run(["pactl", "set-sink-volume"' in _st, '音量设置仍拼 shell 字符串'
 print("   v113: 本地网关/剪贴板/工坊/设置面板修复 OK")
+
+# ---- v114：audit.sh 复活 + avery-patch 全链路 E2E（pack→apply→rollback）----
+_audit = os.path.join(ROOT, 'scripts', 'audit.sh')
+assert os.path.isfile(_audit), '缺少 scripts/audit.sh'
+_aud_src = open(_audit, encoding='utf-8').read()
+assert 'cd /home/user' not in _aud_src, 'audit.sh 仍硬编码 cd 旧路径'
+assert 'for f in v6/' not in _aud_src and 'v6/opt' not in _aud_src, 'audit.sh 仍引用已废弃的 v6/ 目录结构'
+assert 'BASH_SOURCE' in _aud_src, 'audit.sh 未按脚本自身定位仓库根'
+
+import tempfile, types as _types
+_ap_path = os.path.join(ROOT, 'src', 'usr', 'local', 'bin', 'avery-patch')
+assert os.path.isfile(_ap_path), '缺少 avery-patch'
+from importlib.machinery import SourceFileLoader
+_ldr = SourceFileLoader('avery_patch_mod', _ap_path)
+_spec = importlib.util.spec_from_loader('avery_patch_mod', _ldr)
+_ap = importlib.util.module_from_spec(_spec)
+_ldr.exec_module(_ap)
+_tdir = tempfile.mkdtemp(prefix='avery-e2e-')
+_ap.STATE = os.path.join(_tdir, 'state')
+_ap.VERSION_FILE = os.path.join(_tdir, 'version')
+_ap.is_root = lambda: True          # 测试环境可能非 root，apply 的权限检查改为直通
+_e2e_dir = '/tmp/avery-e2e-smoke2b'
+os.makedirs(_e2e_dir, exist_ok=True)
+_tgt = os.path.join(_e2e_dir, 'demo.txt')
+with open(_tgt, 'w') as _f:
+    _f.write('original-v1')
+_pay = os.path.join(_tdir, 'payload', 'tmp', 'avery-e2e-smoke2b')
+os.makedirs(_pay)
+with open(os.path.join(_pay, 'demo.txt'), 'w') as _f:
+    _f.write('patched-v2')
+_pkg = os.path.join(_tdir, 'e2e.avgpatch')
+_ap.cmd_pack(_types.SimpleNamespace(dir=_tdir, id='smoke2b-e2e', version='9.9.9',
+                                    notes='smoke2b e2e', post='', out=_pkg))
+_ap.cmd_info(_types.SimpleNamespace(package=_pkg))
+_ap.cmd_apply(_types.SimpleNamespace(package=_pkg, force=False))
+with open(_tgt) as _f:
+    assert _f.read() == 'patched-v2', 'avery-patch apply 未生效'
+_ap.cmd_rollback(_types.SimpleNamespace(patch='smoke2b-e2e'))
+with open(_tgt) as _f:
+    assert _f.read() == 'original-v1', 'avery-patch rollback 未还原原文件'
+print("   v114: audit.sh 复活/avery-patch E2E OK")

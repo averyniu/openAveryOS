@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Copyright (c) 2026-2027 牛宗瀚Avery
 # SPDX-License-Identifier: GPL-3.0-or-later
 #

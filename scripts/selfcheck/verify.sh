@@ -41,6 +41,17 @@ else
   echo "   SKIP：未安装 pyflakes"
 fi
 
+echo "== 8) shellcheck（可用才跑，warning 级以上）"
+if shellcheck --version >/dev/null 2>&1; then
+  _sc_bad=0
+  while IFS= read -r -d '' f; do
+    shellcheck -S warning "$f" || _sc_bad=1
+  done < <(find scripts src -name '*.sh' -print0)
+  [ $_sc_bad -eq 0 ] && echo "   shellcheck 全绿" || fail=1
+else
+  echo "   SKIP：未安装 shellcheck"
+fi
+
 echo "== 结果"
 [ $fail -eq 0 ] && echo "全部自检通过" || echo "有失败项"
 exit $fail

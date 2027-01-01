@@ -1,3 +1,12 @@
+## 7.3.3 工程质量（v114，2027-01-01）
+
+- **`scripts/audit.sh` 整个复活**：原先 `cd /home/user/avery` 硬编码旧路径（任何环境直接退出），且全部检查引用早已不存在的 `v6/` 目录结构——发布前静态自检实际从未在新结构下运行过。已改为按脚本自身定位仓库根 `src/`，7 项检查（语法 / avery-* 命令引用 / 启动项 Exec+Icon / 内核参数键名 / XML / 许可证头 / 重名快捷方式）全部真实生效，并通过核实为文件名前缀误报的 7 个引用（`avery-wallpaper-720.jpg`、`avery-gpu.conf`、`avery-gpg-*` 临时文件、`.avery-shot-marker`、`avery-guard.log`、`90-avery-nopasswd` sudoers、`.avery-fonts`）加白名单。
+- **shellcheck 接入自检**：`verify.sh` 新增第 8 步（可用才跑），对 `scripts/`、`src/` 全部 `.sh`（含 profile.d 片段）做 warning 级检查；修复 `audit.sh` 中 find 输出进 for 循环等 4 处 shell 隐患，全仓 shellcheck 全绿。
+- **avery-patch 全链路 E2E 固化**：`smoke2b.py` 新增真实补丁包 pack→info→apply→rollback 回归（monkeypatch 隔离 STATE/版本文件，不污染系统），验证安装生效与回滚还原字节级一致。
+- 清理仓库内误留的 `__pycache__` 编译产物。
+- 自检全过：verify.sh 8 步全绿（含 pyflakes + shellcheck）、audit.sh 7 项全绿、E2E 实测。
+- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.3-v114.avgpatch`）。
+
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
 ## 7.3.2 整机镜像（v113 随版，2027-01-01）
