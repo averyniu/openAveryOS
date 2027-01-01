@@ -1,6 +1,6 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
-## 7.3.0 云端运行与图标修复（v112，2027-01-01）
+## 7.3.1 云端运行与图标修复（v112，2027-01-01）
 
 - **整套系统已在云端跑起来**：新增 `cloud/`（Dockerfile、`avery-cloud` 入口、`cloud_smoke.py`、`run-cloud.sh`），用 Ubuntu 24.04 + Xvfb + xfwm4 在容器里拉起与整机**同一入口** `/usr/local/bin/avery-desktop-start` 的真实桌面会话，并自动开窗、模拟鼠标落笔、截图出 `cloud-report.json`。
 - **云端冒烟全过**：系统标识、xfwm4、自研桌面层、胶囊任务栏与守护、白板真实落笔、设置、控制中心、兼容层、工具箱、启动器、快捷菜单、胶囊点击启动器、CLI 共 18 项检查 `pass（核心失败 0，提示失败 0）`，截图见 `cloud-out/` 与 Release 云端验证包。
@@ -10,7 +10,7 @@
   3. `avery-tune` 无条件把图标主题写成 Papirus，未安装时会退回占位图；改为探测已安装主题（Papirus > Adwaita > hicolor）。
   4. `averylib.icon_pix` / 胶囊图标解析补上 `*-symbolic` 回退；新增 `scripts/gen-icons.py` 按品牌视觉生成 28 个自研图标（`/usr/share/icons/avery` + hicolor 48/64/128），修复胶囊按钮图标对不上的问题。
 - **限制（如实）**：云端镜像是验证/演示容器，不含 systemd、Wine 所需 i386 多架构与 Waydroid 所需内核 binder，不能替代 QEMU 整机启动测试与 APK/.exe 实机验证；整机 ISO 与 ARM64 镜像仍需按 `docs/BUILD.md` / `docs/MULTIARCH.md` 构建。
-- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.0-v112.avgpatch` 与云端验证包）。
+- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.1-v112.avgpatch` 与云端验证包）。
 
 ---
 
