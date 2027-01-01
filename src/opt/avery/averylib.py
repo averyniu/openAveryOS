@@ -32,7 +32,9 @@ def load_json(name, default=None):
 
 def save_json(name, obj, secret=False):
     p = cfg_path(name)
-    tmp = p + ".tmp"
+    # tmp 带上 pid：dock 常驻进程与设置面板两个进程会写同一份 dock.json，
+    # 固定 .tmp 名会让两边交错写坏 JSON（load 回退 {} → 用户固定的应用被清空）。
+    tmp = p + ".%d.tmp" % os.getpid()
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=2)
     os.replace(tmp, p)

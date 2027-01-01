@@ -694,7 +694,7 @@ class Win(Gtk.Window):
             hide.add(key)
         try:
             os.makedirs(os.path.dirname(self.DESK), exist_ok=True)
-            tmp = self.DESK + ".tmp"
+            tmp = self.DESK + ".%d.tmp" % os.getpid()
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"hide": sorted(hide)}, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.DESK)

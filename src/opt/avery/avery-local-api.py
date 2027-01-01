@@ -142,8 +142,12 @@ def save_usage(u):
     p = usage_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
     try:
-        with open(p, "w", encoding="utf-8") as f:
+        # 原子覆写（与令牌文件同策略）：ThreadingHTTPServer 下请求线程并发计数，
+        # 直接 open(p,"w") 断电/崩溃会留下写坏的一半 JSON，下次启动用量清零。
+        tmp = p + ".%d.tmp" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(u, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, p)
     except Exception:
         pass
 

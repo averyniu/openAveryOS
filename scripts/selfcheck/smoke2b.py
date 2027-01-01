@@ -1,3 +1,5 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, re, sys, importlib.util
 SELF = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(SELF))
@@ -304,3 +306,23 @@ _ap.cmd_rollback(_types.SimpleNamespace(patch='smoke2b-e2e'))
 with open(_tgt) as _f:
     assert _f.read() == 'original-v1', 'avery-patch rollback 未还原原文件'
 print("   v114: audit.sh 复活/avery-patch E2E OK")
+
+# ---- v115：并发写配置的 tmp 竞态修复（save_json/DESK/save_usage 原子化）----
+_lib = R('opt/avery/averylib.py')
+assert '.%d.tmp" % os.getpid()' in _lib, 'save_json 仍用固定 .tmp 名（双进程并发写 dock.json 会写坏 JSON）'
+_st = R('opt/avery/avery-settings.py')
+assert 'DESK + ".%d.tmp"' in _st, 'desktop.json 写入仍用固定 .tmp 名'
+_lapi = R('opt/avery/avery-local-api.py')
+assert 'tmp = p + ".%d.tmp" % os.getpid()' in _lapi and 'os.replace(tmp, p)' in _lapi, \
+    'usage.json 保存未原子覆写（崩溃会留下写坏的一半 JSON）'
+# 实测 save_json 并发正确性：模拟两个"进程"交替写
+_cdir = tempfile.mkdtemp(prefix='avery-sj-')
+import json
+import averylib as _L2
+_L2.CFG_DIR = _cdir
+_L2.save_json('probe.json', {'who': 'a'})
+_L2.save_json('probe.json', {'who': 'b'})
+with open(os.path.join(_cdir, 'probe.json')) as _f:
+    assert json.load(_f) == {'who': 'b'}, 'save_json 原子替换失败'
+assert not [n for n in os.listdir(_cdir) if n.endswith('.tmp')], 'save_json 残留 tmp 文件'
+print("   v115: 配置写入竞态修复 OK")

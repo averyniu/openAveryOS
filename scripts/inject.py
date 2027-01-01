@@ -1,3 +1,5 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, subprocess
 IMG = "/home/user/avery/build/part30.img"
 SRC = "/home/user/avery/v6"

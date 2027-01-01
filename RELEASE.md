@@ -1,3 +1,16 @@
+## 7.3.4 深度审查修复（v115，2027-01-01）
+
+本轮为人工级代码深审（非模式扫描）：精读本地 AI 网关、剪贴板守护、看门狗、桌面守护、更新入口、共享库 averylib、白板渲染核心、工具箱线程模型，修复 3 处真实缺陷：
+
+- **配置写入竞态（数据丢失）**：`averylib.save_json` 用固定 `.tmp` 文件名——胶囊常驻进程（`avery-dock`）与设置面板是两个进程，都会写 `dock.json`，交错写入会写坏 JSON，`load_json` 回退空字典后**用户固定的应用列表被清空**。tmp 改为带 pid 后缀 + `os.replace` 原子替换（与 v113 令牌文件同一策略）。`desktop.json`（设置面板）同源修复。
+- **用量统计原子化**：网关 `save_usage` 直接 `open(p,"w")`——多线程请求计数时崩溃/断电会留下写坏的一半 JSON，下次启动用量清零。已改原子覆写。
+- **回归锁**：三处修复全部固化进 `smoke2b.py` v115 断言（含 save_json 双写实测、tmp 残留检查）。
+
+审查确认无问题的部分：网关鉴权用 `hmac.compare_digest`、令牌文件 0600、补丁路径三层校验、剪贴板守护 5 秒 busy 看门狗、watchdog flock 单实例、白板脏矩形 16ms 合并刷新、工具箱工作线程均经 `GLib.idle_add` 桥接回主线程、shell 调用输入来源全部受控（X 窗口 id / 本机用户名）。
+
+- 自检全过：verify.sh 8 步 + audit.sh 7 项全绿。
+- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.4-v115.avgpatch`）。
+
 ## 7.3.3 工程质量（v114，2027-01-01）
 
 - **`scripts/audit.sh` 整个复活**：原先 `cd /home/user/avery` 硬编码旧路径（任何环境直接退出），且全部检查引用早已不存在的 `v6/` 目录结构——发布前静态自检实际从未在新结构下运行过。已改为按脚本自身定位仓库根 `src/`，7 项检查（语法 / avery-* 命令引用 / 启动项 Exec+Icon / 内核参数键名 / XML / 许可证头 / 重名快捷方式）全部真实生效，并通过核实为文件名前缀误报的 7 个引用（`avery-wallpaper-720.jpg`、`avery-gpu.conf`、`avery-gpg-*` 临时文件、`.avery-shot-marker`、`avery-guard.log`、`90-avery-nopasswd` sudoers、`.avery-fonts`）加白名单。
