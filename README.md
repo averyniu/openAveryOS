@@ -1,5 +1,7 @@
 # openAveryOS 7
 
+**简体中文** | [English](README.en.md)
+
 **一个为"能当主力机"而做的桌面系统：Ubuntu 24.04 LTS 内核与驱动基座 + 自研 Xfce 桌面层 + 深度集成的 Avery AI。**
 
 作者：**牛宗瀚Avery**
@@ -16,8 +18,8 @@
 - **云端运行包**：[cloud/（Dockerfile + 一键脚本 + 自动化冒烟）](cloud/README.md)，
   `bash cloud/run-cloud.sh` 即可在任意装了 Docker 的云端/CI 机器上把整套系统跑起来并出截图报告
 - **整机镜像（x86_64）**：[Release v7.3.4 资产区](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.4) 提供
-  `openAveryOS-7.3.2-x86_64.iso`（Live 体验/安装盘，BIOS+UEFI）与
-  `openAveryOS-7.3.2-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
+  `openAveryOS-7.3.4-x86_64.iso`（Live 体验/安装盘，BIOS+UEFI）与
+  `openAveryOS-7.3.4-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
   已在 QEMU 实机开机验证（自动登录进桌面）；自建见 `scripts/build-full-images.sh` 与 `docs/BUILD.md`
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
