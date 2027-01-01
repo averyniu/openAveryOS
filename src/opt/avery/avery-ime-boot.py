@@ -11,7 +11,7 @@
 import subprocess, sys
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib, Gdk
+from gi.repository import Gtk, GLib
 
 def sh(args):
     try:

@@ -90,9 +90,16 @@ class ClipWin(Gtk.Window):
         self.listbox.show_all()
 
     def copy(self, text):
-        self.clip.set_text(text, -1)
+        # GTK set_text 走 C 字符串口径：内容里混入 \0 或超长文本会静默失败，
+        # 必须检查返回值，不能让界面显示"已复制"却什么都没进剪贴板。
+        if not text:
+            self.status.set_text("内容为空，没有复制。")
+            return
+        if not self.clip.set_text(text, len(text.encode("utf-8"))):
+            self.status.set_text("✗ 这段内容无法放入剪贴板（包含特殊字符或过长）。")
+            return
         self.clip.store()
-        self.status.set_text("已复制到剪贴板：" + text[:40])
+        self.status.set_text("已复制到剪贴板：" + text[:40].replace("\0", ""))
 
     def on_change(self, *_a):
         text = self.clip.wait_for_text()

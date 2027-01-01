@@ -116,7 +116,7 @@ def ask(app, perm, reason=""):
 def gui():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk
+    from gi.repository import Gtk
 
     win = Gtk.Window(title="应用权限")
     win.set_default_size(760, 560)

@@ -9,7 +9,7 @@
 → 语法自检 → 写进 ~/应用/<名字>/ → 生成中文 .desktop → 询问权限 → 立即运行
 生成的软件同样受「设置 → 隐私和安全 → 应用权限」管辖。
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys
 
 APPDIR = os.path.expanduser("~/应用")
 
@@ -248,11 +248,14 @@ def build(code, name, ask_perms=True):
     finally:
         shutil.rmtree(tmpd, ignore_errors=True)
     os.makedirs(os.path.expanduser("~/.local/share/applications"), exist_ok=True)
+    # name 来自模型输出：换行/引号会直接写坏 .desktop（Entry 字段必须单行），
+    # 这里压成单行并做 desktop 文件口径的转义。
+    safe_name = " ".join(str(name).split()).replace("\\", "\\\\").replace('"', "'") or "我的应用"
     desk = os.path.expanduser("~/.local/share/applications/avery-app-%s.desktop" % slug)
     with open(desk, "w", encoding="utf-8") as fh:
         fh.write("[Desktop Entry]\nType=Application\nName=%s\nComment=Avery 应用工坊生成\n"
                  "Exec=/usr/bin/python3 %s\nIcon=applications-other\nTerminal=false\n"
-                 "Categories=Utility;\n" % (name, f))
+                 "Categories=Utility;\n" % (safe_name, f))
     if ask_perms:
         subprocess.run(["avery-permctl", "ask", name, "files",
                         "这个应用需要读写你个人目录下的文件来保存数据。"],
@@ -288,7 +291,7 @@ def make(prompt, tpl=None, run=True):
 def gui():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Gdk, GLib
+    from gi.repository import Gtk, GLib
 
     win = Gtk.Window(title="Avery 应用工坊")
     win.set_default_size(760, 620)

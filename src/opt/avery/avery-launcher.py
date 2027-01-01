@@ -14,7 +14,7 @@
   avery-launcher --toggle   # 切换显示/隐藏
   avery-launcher --quit
 """
-import os, sys, math, time, json, subprocess
+import os, sys, math, time, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import gi
@@ -24,7 +24,6 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Gdk, GLib, Pango  # noqa: E402
 
 import averylib as L
-from averylib import t
 
 try:
     import cairo

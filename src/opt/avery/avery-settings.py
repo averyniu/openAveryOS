@@ -18,18 +18,17 @@
     注意：本机账号 avery 是免密 sudo（live 桌面需要），avery-root 不是安全边界，只是收敛面。
   · 界面不引用任何第三方厂商图标，全部用自绘的 avery-cat-* 图标。
 """
-import glob, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import glob, json, os, re, shlex, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
 
 sys_path = os.path.dirname(os.path.abspath(__file__))
 if sys_path not in sys.path:
     sys.path.insert(0, sys_path)
 import averylib as L
-from averylib import t
 
 ICON_DIR = "/usr/share/icons/avery"
 ROOT = ["sudo", "-n", "/usr/local/bin/avery-root"]
@@ -54,6 +53,15 @@ headerbar { min-height: 0; }
 
 def sh(cmd, timeout=8):
     return L.run(cmd, timeout)
+
+
+def run(argv, timeout=8):
+    """列表参数版：不经 shell，设备名/文件路径里的空格、引号、$() 都安全（v113 修）。"""
+    try:
+        subprocess.run(argv, capture_output=True, timeout=timeout)
+        return True
+    except Exception:
+        return False
 
 
 def root(*args, stdin=None, timeout=60):
@@ -728,7 +736,6 @@ class Win(Gtk.Window):
         # 避免把 A 模式的刷新率用到 B 模式上（xrandr 会直接报错）
         self.mode_rates = {}
         cur_rate = ""
-        cur_mode = ""
         try:
             for line in sh("xrandr --query").splitlines():
                 if " connected" in line:
@@ -747,7 +754,6 @@ class Win(Gtk.Window):
                     if rr:
                         rr.sort(key=float, reverse=True)
                         self.mode_rates[m] = rr
-                    cur_mode = m
         except Exception:
             pass
         self.rate_combo = Gtk.ComboBoxText()
@@ -926,12 +932,12 @@ class Win(Gtk.Window):
 
     def apply_mic_vol(self):
         s = self.src_combo.get_active_text() or "@DEFAULT_SOURCE@"
-        sh("pactl set-source-volume '%s' %d%%" % (s, int(self.micvol.get_value())))
+        run(["pactl", "set-source-volume", s, "%d%%" % int(self.micvol.get_value())])
         self.toast("麦克风音量 %d%%" % int(self.micvol.get_value()))
 
     def toggle_mic_mute(self):
         s = self.src_combo.get_active_text() or "@DEFAULT_SOURCE@"
-        sh("pactl set-source-mute '%s' toggle" % s)
+        run(["pactl", "set-source-mute", s, "toggle"])
         self.toast("已切换麦克风静音状态")
 
     def test_mic(self):
@@ -939,22 +945,37 @@ class Win(Gtk.Window):
         os.makedirs(d, exist_ok=True)
         p = os.path.join(d, time.strftime("测试-%H%M%S.wav"))
         s = self.src_combo.get_active_text() or "@DEFAULT_SOURCE@"
-        sh("timeout 4 parecord --device='%s' --file-format=wav '%s' 2>/dev/null || "
-           "timeout 4 arecord -q -f cd -d 3 '%s' 2>/dev/null" % (s, p, p), 12)
+        # 设备名/路径来自用户选择：统一走列表参数，不再拼 shell 字符串（v113 修）
+        try:
+            subprocess.run(["parecord", "--device=" + s, "--file-format=wav", p],
+                           capture_output=True, timeout=4)
+        except subprocess.TimeoutExpired:
+            pass
+        except Exception:
+            pass
+        if not (os.path.exists(p) and os.path.getsize(p) > 1000):
+            try:
+                subprocess.run(["arecord", "-q", "-f", "cd", "-d", "3", p],
+                               capture_output=True, timeout=6)
+            except subprocess.TimeoutExpired:
+                pass
+            except Exception:
+                pass
         if os.path.exists(p) and os.path.getsize(p) > 1000:
             self.toast("已录音：%s" % p)
-            sh("paplay '%s' 2>/dev/null &" % p)
+            subprocess.Popen(["paplay", p], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
         else:
             self.toast("没录到声音：检查输入设备是否被静音或未接入")
 
     def apply_vol(self):
         s = self.sink_combo.get_active_text() or "@DEFAULT_SINK@"
-        sh("pactl set-sink-volume '%s' %d%%" % (s, int(self.vol.get_value())))
+        run(["pactl", "set-sink-volume", s, "%d%%" % int(self.vol.get_value())])
         self.toast("音量 %d%%" % int(self.vol.get_value()))
 
     def toggle_mute(self):
         s = self.sink_combo.get_active_text() or "@DEFAULT_SINK@"
-        sh("pactl set-sink-mute '%s' toggle" % s)
+        run(["pactl", "set-sink-mute", s, "toggle"])
         self.toast("已切换静音状态")
 
     def test_sound(self):
@@ -1474,7 +1495,8 @@ class Win(Gtk.Window):
     def scan_du(self):
         self.lbl_du.set_text("扫描中…")
         def work():
-            out = sh("du -h -d1 %s 2>/dev/null | sort -hr | head -11" % os.path.expanduser("~"), 120)
+            out = sh("du -h -d1 %s 2>/dev/null | sort -hr | head -11"
+                     % shlex.quote(os.path.expanduser("~")), 120)
             GLib.idle_add(self.lbl_du.set_text, out or "没有读到")
         threading.Thread(target=work, daemon=True).start()
 
@@ -1551,7 +1573,7 @@ class Win(Gtk.Window):
     def tp_prop(self, prop, val):
         i = self.tp_id()
         if i:
-            sh("xinput set-prop %s '%s' %s" % (i, prop, val))
+            run(["xinput", "set-prop", i, prop] + val.split())
             self.toast("已设置 %s" % prop.split()[-1])
 
     # ---------------- 生物识别和密码 ----------------
@@ -1727,9 +1749,12 @@ class Win(Gtk.Window):
             src = dlg.get_filename()
             dst = os.path.expanduser("~/.face")
             try:
-                sh("cp '%s' '%s'" % (src, dst))
-                sh("convert '%s' -resize 256x256^ -gravity center -extent 256x256 '%s' 2>/dev/null"
-                   % (dst, dst))
+                # 文件名可能含单引号/空格/$()：旧版 sh("cp '%s' '%s'") 会失败甚至注入
+                import shutil as _shutil
+                _shutil.copyfile(src, dst)
+                subprocess.run(["convert", dst, "-resize", "256x256^",
+                                "-gravity", "center", "-extent", "256x256", dst],
+                               capture_output=True, timeout=20)
                 self.toast("头像已更新")
             except Exception as e:
                 self.toast("设置失败：%s" % e)

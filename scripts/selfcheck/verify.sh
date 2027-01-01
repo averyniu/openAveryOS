@@ -34,6 +34,13 @@ bash "$SELF/wine-smoke.sh" || fail=1
 echo "== 6) GUI 冒烟（白板/快捷菜单/兼容层）"
 bash "$SELF/gui-smoke.sh" || fail=1
 
+echo "== 7) 静态检查（pyflakes，可用才跑）"
+if python3 -m pyflakes --version >/dev/null 2>&1; then
+  python3 -m pyflakes src/opt/avery/*.py && echo "   pyflakes 全绿" || fail=1
+else
+  echo "   SKIP：未安装 pyflakes"
+fi
+
 echo "== 结果"
 [ $fail -eq 0 ] && echo "全部自检通过" || echo "有失败项"
 exit $fail

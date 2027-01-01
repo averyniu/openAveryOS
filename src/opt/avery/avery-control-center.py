@@ -18,7 +18,6 @@ import json
 import time
 import shutil
 import subprocess
-import sys
 import threading
 
 import gi

@@ -20,7 +20,6 @@ import re
 import shutil
 import subprocess
 import time
-import sys
 
 import gi
 

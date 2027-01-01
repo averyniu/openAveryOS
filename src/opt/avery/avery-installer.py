@@ -9,7 +9,7 @@
 进度按已写字节 / 总字节实时推进；写完 sync 后提示重启。
 只做一件危险但直白的事：整盘覆盖。写之前必须输入 yes 二次确认。
 """
-import os, re, subprocess, sys, threading, time, shlex
+import os, re, subprocess, threading, shlex
 
 IMG_CANDIDATES = [
     "/run/live/medium/openaveryos.img.gz",

@@ -249,3 +249,17 @@ for _root, _dirs, _files in os.walk(os.path.join(ROOT, 'src')):
                     _bad_png.append(_fp)
 assert not _bad_png, '存在损坏的 PNG 图标：' + ', '.join(_bad_png[:5])
 print("   v112: 云端镜像/图标修复 OK")
+
+# ---- v113：token 健壮化 / 复制返回值 / desktop 转义 / 列表参数 ----
+_lapi = R('opt/avery/avery-local-api.py')
+assert 'os.replace(tmp, TOKEN_FILE)' in _lapi, 'local-api 未改为原子覆写令牌'
+assert 'os.O_TRUNC' in _lapi, 'local-api 未改为原子覆写令牌'
+_clip = R('opt/avery/avery-clipboard.py')
+assert 'if not self.clip.set_text' in _clip, '剪贴板复制未检查 set_text 返回值'
+_frz = R('opt/avery/avery-forge.py')
+assert 'safe_name' in _frz, '应用工坊未转义 .desktop 的 Name 字段'
+_st = R('opt/avery/avery-settings.py')
+assert 'def run(argv' in _st, 'settings 缺少列表参数版 run 助手'
+assert "shlex.quote" in _st, 'settings 的 du 家目录未做 shlex.quote'
+assert 'run(["pactl", "set-sink-volume"' in _st, '音量设置仍拼 shell 字符串'
+print("   v113: 本地网关/剪贴板/工坊/设置面板修复 OK")

@@ -1,5 +1,15 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.3.2 稳健性优化（v113，2027-01-01）
+
+- **本地 AI 网关修复**：`avery-local-api` 的令牌文件存在但内容为空/损坏时，旧版 `O_EXCL` 新建会 `FileExistsError` 直接崩掉整个网关；改为原子覆写并重新发放令牌。用量统计对被写坏的非数字计数做了归一化，不再丢那一笔用量。
+- **剪贴板**：点「复制」现在检查 `set_text` 返回值；含 `\0` 或超长文本不再出现"界面显示已复制、剪贴板却是空的"。
+- **应用工坊**：模型返回的应用名里带换行/引号会把 `.desktop` 写坏（启动器里整项消失），已压成单行并转义。
+- **系统设置**（5 处 shell 拼接改列表参数）：头像路径含单引号/空格会复制失败甚至命令注入（改 `shutil.copyfile` + argv）；麦克风/扬声器音量、静音、试音的设备名拼接；触控板 `xinput` 调用；磁盘用量统计的 `du` 家目录未加引号（家目录带空格的用户直接没输出）。
+- **静态检查全绿并固化**：`pyflakes` 对全部 29 个面板模块清零（清理 28 处未使用导入/变量），并作为 `verify.sh` 第 7 步固化进自检；`smoke2b.py` 增加 v113 断言（令牌原子覆写、复制返回值、desktop 转义、列表参数助手）。
+- 自检全过：28+ 面板编译、shell 语法、关键函数断言（v109–v113）、Wine 64/32 位 PE 实测、GUI 冒烟、pyflakes。
+- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.2-v113.avgpatch`）。
+
 ## 7.3.1 云端运行与图标修复（v112，2027-01-01）
 
 - **整套系统已在云端跑起来**：新增 `cloud/`（Dockerfile、`avery-cloud` 入口、`cloud_smoke.py`、`run-cloud.sh`），用 Ubuntu 24.04 + Xvfb + xfwm4 在容器里拉起与整机**同一入口** `/usr/local/bin/avery-desktop-start` 的真实桌面会话，并自动开窗、模拟鼠标落笔、截图出 `cloud-report.json`。

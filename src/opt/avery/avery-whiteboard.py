@@ -11,7 +11,7 @@ draw 回调中抛异常，GTK 就把整块 DrawingArea 留成黑色。
 现在：① 线帽/连接用固定数值常量；② 导出 PNG 用 Gdk.Window 建 surface；
 ③ on_draw 全包 try/except，异常时画白底并提示，绝不黑屏。
 """
-import os, sys, time, subprocess
+import os, time, subprocess
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -568,7 +568,7 @@ class Whiteboard(Gtk.Window):
         err = ""
         for cmd in (["magick"] + files + [pdf], ["convert"] + files + [pdf]):
             try:
-                r = subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.PIPE, timeout=120)
                 ok = True
                 break

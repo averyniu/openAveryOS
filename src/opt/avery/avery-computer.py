@@ -7,12 +7,12 @@
 单实例窗口：左侧分区列表（容量条），右侧设备摘要（CPU / 内存 / 显卡 / 网络 / 外设），
 双击或「打开」用文件管理器进入对应挂载点。
 """
-import json, os, subprocess, sys, re
+import json, os, subprocess, re
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, Gdk, GLib, Pango
+from gi.repository import Gtk, Gdk, GLib
 
 CSS = b"""
 window { background: #f5f6f8; }
@@ -249,7 +249,6 @@ class ExtWin(Gtk.Window):
         parts.append("== 移动存储 / 外接分区（可多个） ==")
         blocks = run("lsblk -P -o NAME,SIZE,TYPE,MOUNTPOINT,LABEL,MODEL,RM 2>/dev/null")
         lines = []
-        cur = {}
         for ln in blocks.splitlines():
             if not ln.strip():
                 continue

@@ -9,7 +9,6 @@
   · 已设密码 —— 关闭自动登录，开机必须先过 LightDM/PAM；会话内锁屏走 light-locker
   · 本程序不再维护"自绘锁屏页"：那种页面挡不住 X 客户端操作，只能算壁纸
 """
-import os
 import subprocess
 import gi
 gi.require_version("Gtk", "3.0")

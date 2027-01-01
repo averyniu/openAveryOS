@@ -786,7 +786,6 @@ class Dock(Gtk.Window):
         keep = [w for w, _ in shown]
         changed = False
         for wid, title in shown:
-            short = title[:16] if len(title) <= 16 else title[:15] + "…"
             b = self.win_buttons.get(wid)
             if b is not None and not getattr(b, "_icon_done", False):
                 # 首次创建时 WM_CLASS 可能还没就绪（或图标主题慢），后续轮询补上正确图标

@@ -53,10 +53,17 @@ def local_token():
             return token
     except FileNotFoundError:
         pass
+    except Exception:
+        pass  # 权限/编码问题：不中断服务，重发一枚新令牌
     token = secrets.token_urlsafe(32)
-    fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    # 旧版用 O_EXCL 新建：文件存在但内容为空/损坏时会 FileExistsError 直接崩掉
+    # 整个网关。这里改为原子覆写：令牌文件本来就只有本进程在维护。
+    tmp = TOKEN_FILE + ".%d.tmp" % os.getpid()
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(token + "\n")
+    os.replace(tmp, TOKEN_FILE)
+    os.chmod(TOKEN_FILE, 0o600)
     return token
 
 
@@ -94,14 +101,41 @@ def usage_path():
     return USAGE_FALLBACK
 
 
+_NUM_KEYS = ("requests", "prompt_tokens", "completion_tokens", "total_tokens")
+
+
 def load_usage():
     p = usage_path()
+    u = {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0,
+         "total_tokens": 0, "by_model": {}, "since": int(time.time())}
     try:
         with open(p, "r", encoding="utf-8") as f:
-            return json.load(f)
+            d = json.load(f)
     except Exception:
-        return {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                "total_tokens": 0, "by_model": {}, "since": int(time.time())}
+        return u
+    # 计数被手工编辑/写坏成非数字时不能让 add_usage 抛 TypeError（会被吞掉，
+    # 但那一笔用量就丢了）；统一归一化成 int。
+    for k in _NUM_KEYS:
+        try:
+            u[k] = int(float(d.get(k, 0)))
+        except (TypeError, ValueError):
+            u[k] = 0
+    if isinstance(d.get("by_model"), dict):
+        for m, v in d["by_model"].items():
+            if isinstance(v, dict):
+                u["by_model"][str(m)] = {
+                    "requests": _to_int(v.get("requests")),
+                    "total_tokens": _to_int(v.get("total_tokens"))}
+    if isinstance(d.get("since"), (int, float)):
+        u["since"] = int(d["since"])
+    return u
+
+
+def _to_int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
 
 
 def save_usage(u):

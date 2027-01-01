@@ -11,7 +11,7 @@
 可直接调用的本地 API，本向导不伪造借用登录态；如果套餐附带开放接口，
 用"自定义"填 Base / Key / 模型即可。
 """
-import json, os, subprocess, sys
+import json, os
 
 PRESETS = [
     ("doubao",     "豆包 · 火山方舟",   "https://ark.cn-beijing.volces.com/api/v3", "", "doubao-seed-1-6-250615"),
@@ -52,7 +52,7 @@ def test():
                                  headers={"Content-Type": "application/json",
                                           "Authorization": "Bearer " + (c.get("key") or "")})
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with urllib.request.urlopen(req, timeout=25):
             return True, "连接成功，AI 已可用"
     except Exception as e:
         msg = str(e)
@@ -66,7 +66,7 @@ def test():
 def gui():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, GLib
+    from gi.repository import Gtk
 
     win = Gtk.Window(title="Avery AI 接入向导")
     win.set_default_size(620, 640)

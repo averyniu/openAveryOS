@@ -9,7 +9,7 @@
 每张卡片都对应真实命令（soffice / qpdf / convert / ffmpeg / git / sha256sum ...），
 执行结果直接回显，出错也会把 stderr 贴出来，不做假动作。
 """
-import os, re, sys, glob, subprocess, threading, time, shutil
+import os, re, sys, subprocess, threading, time, shutil
 
 import gi
 gi.require_version("Gtk", "3.0")
