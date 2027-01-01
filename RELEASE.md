@@ -1,5 +1,19 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.3.0 更新（v111，2027-01-01）
+
+- **白板流畅度**：离屏缓存 + 脏矩形 16ms 合并刷新 + 中点二次贝塞尔平滑 + 单点落墨；修复导出 PNG 一直报错（`Gdk.cairo_create(surface)` → `cairo.Context(surface)`）。实测 500 次移动事件 0.9ms，导出图笔迹正确。
+- **胶囊交互**：窗口图标按 `.desktop` 的 StartupWMClass/Icon/通用名匹配并在后续轮询补齐；右键菜单对象保活、关闭窗口失败时用 `xdotool` 兜底；全屏隐藏按“全屏窗口是否覆盖胶囊所在显示器”判断，多屏看视频不再误藏本屏胶囊。
+- **快捷菜单 / 控制中心**：修复消息侧栏被 `no_show_all` 锁死永远打不开；截图按“目录新增图片”判定，兼容 xfce4-screenshooter 自己起名，超时如实报失败。
+- **安卓兼容层**：新增 `avery-android`（`--status/--launch/--install/--list/--test`）与 `.apk` 文件关联；兼容层面板增加「启动安卓」「安装 APK…」按钮与 binder 诊断。CLI 各分支已用 mock 验证；真实 APK 需内核 binder（本沙箱无）。
+- **架构自适配**：新增 `avery-arch` 与 `averylib.arch_info()`；hwdetect/adapt 输出并应用架构能力矩阵；非 x86_64 自动禁用 Wine、非 x86_64/arm64 禁用 Waydroid。
+- **其它**：`avery-tune` 修复 xfconf 数组/菜单路径被写成 `-s` 的 bug；启动器搜索 120ms 防抖。
+- **自检**：新增 GUI 冒烟（xvfb 下真实实例化白板/快捷菜单/兼容层）与 v111 断言，`verify.sh` 全部通过。
+- **限制（如实）**：本轮沙箱是无特权容器（无 KVM / systemd / binder / 20GB Ubuntu 基座），未重建整机 ISO、未跑真实 APK；未产出 ARM64 镜像二进制（见 `docs/MULTIARCH.md`）。
+- **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包 + `openAveryOS-7.3.0-v111.avgpatch`）。
+
+---
+
 ## 7.2.0 更新：Wine 兼容层实装（v110，2027-01-01）
 
 - **Wine 兼容层落地**：「兼容层」一键安装 Wine 9（wine64 + wine32:i386 + winetricks + 中文字体）；装完自动初始化前缀、写中文字体映射并自检。

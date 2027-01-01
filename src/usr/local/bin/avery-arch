@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""openAveryOS 架构检测：x86_64 / aarch64 / 其它，输出本机可用的能力判断。
+
+  avery-arch            人类可读
+  avery-arch --json     JSON（供脚本/安装器解析）
+  avery-arch --name     规范化架构名：x86_64 / aarch64 / x86 / armhf / ...
+  avery-arch --deb      Debian 架构名：amd64 / arm64 / i386 / armhf
+  avery-arch --check    受支持的架构返回 0，否则 1
+"""
+import json
+import os
+import sys
+
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(_here, "..", "..", "opt", "avery"), "/opt/avery"):
+    _p = os.path.normpath(_p)
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
+try:
+    from averylib import arch_info
+except Exception:  # 脱离 openAveryOS 环境时也能给出基本判断
+    import platform
+    def arch_info():
+        m = (platform.machine() or "").lower()
+        if m in ("x86_64", "amd64"):
+            return {"arch": "x86_64", "deb": "amd64", "label": "x86_64", "supported": True,
+                    "wine": True, "waydroid": True, "machine": m, "bits": 64, "family": "x86"}
+        if m in ("aarch64", "arm64"):
+            return {"arch": "aarch64", "deb": "arm64", "label": "ARM64", "supported": True,
+                    "wine": False, "waydroid": True, "machine": m, "bits": 64, "family": "arm"}
+        return {"arch": m or "unknown", "deb": m or "unknown", "label": m or "未知",
+                "supported": False, "wine": False, "waydroid": False,
+                "machine": m, "bits": 0, "family": "unknown"}
+
+
+def main():
+    info = arch_info()
+    a = sys.argv[1] if len(sys.argv) > 1 else ""
+    if a == "--json":
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
+    if a == "--name":
+        print(info["arch"]); return 0
+    if a == "--deb":
+        print(info["deb"]); return 0
+    if a == "--check":
+        return 0 if info["supported"] else 1
+    print("架构：%s（Debian 架构 %s，%s 位）" % (info["label"], info["deb"], info["bits"]))
+    print("支持级别：%s" % ("受支持" if info["supported"] else "未适配（可用源码自行移植）"))
+    print("Wine 兼容层：%s" % ("可用" if info["wine"] else "当前不提供"))
+    print("Waydroid 安卓层：%s" % ("可用（需内核 binder）" if info["waydroid"] else "当前不提供"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

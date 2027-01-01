@@ -106,7 +106,9 @@ class Launcher(Gtk.Window):
         head = Gtk.Box(spacing=8)
         self.entry = Gtk.Entry()
         self.entry.set_placeholder_text("搜索应用和文件…")
-        self.entry.connect("changed", lambda *a: self.refresh())
+        # 每敲一个键就整页重建 40+ 行会卡；合并成 120ms 一次刷新（v111 优化）
+        self._search_id = 0
+        self.entry.connect("changed", self._on_search_changed)
         self.entry.connect("key-press-event", self.on_key)
         head.pack_start(self.entry, True, True, 0)
         outer.pack_start(head, False, False, 0)
@@ -132,6 +134,19 @@ class Launcher(Gtk.Window):
         self.connect("delete-event", lambda *a: (self.hide_me(), True)[1])
         GLib.timeout_add(220, self.watch)
         self.refresh()
+
+    def _on_search_changed(self, *_a):
+        if self._search_id:
+            try:
+                GLib.source_remove(self._search_id)
+            except Exception:
+                pass
+        self._search_id = GLib.timeout_add(120, self._do_search)
+
+    def _do_search(self):
+        self._search_id = 0
+        self.refresh()
+        return False
 
     # ---------------- 圆角
     def on_alloc(self, w, alloc):

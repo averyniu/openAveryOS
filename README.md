@@ -11,7 +11,7 @@
 - **发布页（推荐）**：[Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest) —— 下载最新版源码包与增量补丁
 - **最新源码 ZIP**：[main 分支源码](https://github.com/averyniu/openAveryOS/archive/refs/heads/main.zip)
 - **已安装 7.x 的系统在线升级**：在发布页下载对应版本的 `.avgpatch` 补丁后执行
-  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.2.0-v110.avgpatch`；
+  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.3.0-v111.avgpatch`；
   自动备份，可用 `sudo avery-patch rollback last` 回滚）
 - 完整安装镜像（ISO / qcow2，约数 GB）请在 [Releases](https://github.com/averyniu/openAveryOS/releases) 页按版本选择下载
 
@@ -57,8 +57,20 @@ SPDX-License-Identifier: GPL-3.0-or-later
 |---|---|---|
 | Linux 原生软件 | ✅ 已支持 | 基于 Ubuntu 24.04 软件源，`apt` / `.deb` 直接安装；AppImage 可直接运行；Flatpak 需自行 `apt install flatpak` 后添加 Flathub |
 | Windows `.exe` | ✅ 可用（需装 Wine） | 工具箱 →「兼容层」一键安装 Wine 9（约 300 MB，可选装、不进镜像体积）；装好后在文件管理器双击 `.exe` / `.msi` 即用 `avery-wine` 启动（自动初始化前缀 + 中文字体映射）。已在 Ubuntu 24.04 基座实测 64/32 位 PE 与图形程序 |
-| Android 应用 | ⚠️ 安装器就绪，未实机验证 | 工具箱 →「兼容层」提供 Waydroid 一键安装（需内核 binder 与约 1 GB 镜像），本轮未跑通真实 APK |
+| Android 应用 | ⚠️ 兼容层已实现，未在无 binder 环境跑通 APK | 「兼容层」一键装 Waydroid；`.apk` 关联 `avery-android`（安装/启动/列表/状态）；本沙箱为无 binder 容器，未做真机 APK 验证 |
 | 开机速度 | ⚠️ 模拟环境实测 120–160 秒 | QEMU 无 KVM 纯软件模拟下从加电到桌面约 120–160 秒；真机（SSD + KVM/裸机）预期更快，但**尚未真机实测**，故不承诺"30 秒开机" |
+
+## 多架构支持（x86_64 / ARM64）
+
+启动时由 `avery-arch` 自动识别 CPU 架构，`avery-hwdetect` 输出 `arch_norm / arch_deb / arch_supported`，`avery-adapt` 与兼容层据此自适应（详细见 `docs/MULTIARCH.md`）：
+
+| 架构 | 桌面与系统层 | Wine 兼容层 | Waydroid 安卓层 | 预构建镜像 |
+|---|---|---|---|---|
+| x86_64（x64 / amd64） | ✅ | ✅ 实测通过 | ✅（需内核 binder） | 本仓库 Releases 提供源码包与增量补丁，完整镜像由构建机产出 |
+| aarch64（ARM64） | ✅ 代码级适配（架构检测 + 能力矩阵） | ❌ 不提供 | ✅（需内核 binder） | 需在 arm64 的 Ubuntu 24.04 构建机按 `docs/BUILD.md` 产出 |
+| x86（32 位）/ armhf | ⚠️ 未适配 | ❌ | ❌ | 不提供 |
+
+> 三套 CPU 架构的完整安装镜像（每套约 2–4 GB）需要各自架构的 Ubuntu 24.04 根文件系统基座，本仓库只含自研层源码，不包含这些根文件系统；因此仓库里**没有**ARM 镜像二进制，只有 x86_64 的源码/补丁与可在 ARM64 构建机上复用的构建脚本。
 
 ## 版本与标签
 

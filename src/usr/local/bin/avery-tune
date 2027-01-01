@@ -11,8 +11,11 @@ sleep 1
 # 原来只写 -n -t（新建），属性已存在时 xfconf-query 直接报错，
 # 于是登录时这份配置几乎全部没落地（合成、字体、任务栏边距都不生效）（v106 修）
 x() {
-  timeout 3 xfconf-query -c "$1" -p "$2" -s "$4" >/dev/null 2>&1 && return 0
-  timeout 3 xfconf-query -c "$1" -p "$2" -n -t "$3" -s "$4" >/dev/null 2>&1
+  local ch="$1" prop="$2" typ="$3"; shift 3
+  local args=(); local v
+  for v in "$@"; do args+=(-s "$v"); done
+  timeout 3 xfconf-query -c "$ch" -p "$prop" "${args[@]}" >/dev/null 2>&1 && return 0
+  timeout 3 xfconf-query -c "$ch" -p "$prop" -n -t "$typ" "${args[@]}" >/dev/null 2>&1
 }
 # xfconfd 不响应时，逐个 monitor 写入会把脚本拖死：先探一次，死了就跳过
 XFCONF_OK=0; timeout 2 xfconf-query -c xfce4-desktop -p /backdrop >/dev/null 2>&1; [ $? -le 1 ] && XFCONF_OK=1
@@ -171,8 +174,8 @@ fi
 sudo -n /usr/local/bin/avery-root set-ntp >/dev/null 2>&1 || sudo -n timedatectl set-ntp true >/dev/null 2>&1 || true
 
 # ---- 桌面右键菜单（资源管理器/工具箱/白板/AI 等）：xfdesktop 读 desktop-menu
-x xfce4-desktop /desktop-menu/menu-file string \
-  -s /etc/xdg/xfce4/desktop/avery-menu.xml >/dev/null 2>&1 || true
+# 旧写法把 -s 当成值传给 x()，结果菜单文件路径写成了字面量 "-s"，桌面右键菜单永远不生效（v111 修）
+x xfce4-desktop /desktop-menu/menu-file string /etc/xdg/xfce4/desktop/avery-menu.xml >/dev/null 2>&1 || true
 x xfce4-desktop /desktop-menu/show bool true
 # 桌面图标：由我们自己在 ~/Desktop 放快捷方式（此电脑/文件系统/回收站/工具箱），
 # 因此关掉 xfdesktop 自带的 主目录/文件系统/回收站，避免同名图标出现两份。

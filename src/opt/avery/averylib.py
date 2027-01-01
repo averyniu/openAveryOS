@@ -110,6 +110,34 @@ T = {
 def t(key):
     return T.get(ui_lang(), T["zh"]).get(key, key)
 
+# ---------------------------------------------------------------- 架构
+_ARCH_TABLE = {
+    "x86_64": ("x86_64", "amd64", 64, "x86", "x86_64（64 位 Intel/AMD）"),
+    "amd64": ("x86_64", "amd64", 64, "x86", "x86_64（64 位 Intel/AMD）"),
+    "aarch64": ("aarch64", "arm64", 64, "arm", "ARM64（aarch64）"),
+    "arm64": ("aarch64", "arm64", 64, "arm", "ARM64（aarch64）"),
+    "i386": ("x86", "i386", 32, "x86", "x86（32 位）"),
+    "i686": ("x86", "i386", 32, "x86", "x86（32 位）"),
+    "armv7l": ("armhf", "armhf", 32, "arm", "ARM（32 位 armhf）"),
+    "armv6l": ("armhf", "armhf", 32, "arm", "ARM（32 位 armhf）"),
+}
+
+
+def arch_info():
+    """运行时检测 CPU 架构并给出能力判断（x86/x64/ARM 自动适配的基础）。"""
+    import platform
+    m = (platform.machine() or "").lower()
+    arch, deb, bits, family, label = _ARCH_TABLE.get(
+        m, (m or "unknown", m or "unknown", 0, "unknown", m or "未知架构"))
+    return {
+        "machine": m, "arch": arch, "deb": deb, "bits": bits,
+        "family": family, "label": label,
+        "supported": arch in ("x86_64", "aarch64"),
+        "wine": arch == "x86_64",          # Wine 兼容层目前仅 x86_64
+        "waydroid": arch in ("x86_64", "aarch64"),
+    }
+
+
 # ---------------------------------------------------------------- 进程
 def run(cmd, timeout=8):
     try:

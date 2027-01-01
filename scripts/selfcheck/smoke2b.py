@@ -187,3 +187,36 @@ assert 'xdg-mime default avery-wine.desktop' in cp, '安装后没注册 .exe 默
 assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/wine_hello.c')), '缺少 Wine 实测 hello 源码'
 assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/wine-smoke.sh')), '缺少 Wine 实测脚本'
 print("   v110: Wine 关联/启动器/兼容层界面 OK")
+
+# ---- v111 新增：白板流畅度 / 胶囊交互 / 安卓层 / 架构自适配 ----
+wbs = R('opt/avery/avery-whiteboard.py')
+assert '_get_surface' in wbs and 'invalidate' in wbs and 'curve_to' in wbs and '_flush_draw' in wbs, \
+    '白板仍整页重绘或缺少曲线平滑'
+assert '_ctx_for_surface' in wbs and '_CONTENT_COLOR' in wbs, \
+    '白板离屏上下文仍把 surface 传给 Gdk.cairo_create'
+qm = R('opt/avery/avery-quickmenu.py')
+assert 'set_no_show_all(False)' in qm and 'now = set(os.listdir(outdir))' in qm, \
+    '快捷菜单消息栏或截图判定未修'
+ccs = R('opt/avery/avery-control-center.py')
+assert 'now = set(os.listdir(outdir))' in ccs, '控制中心截图文件名判定未修'
+dk = R('opt/avery/avery-dock.py')
+assert '_app_icon_map' in dk and '_win_menu' in dk and 'def close_window' in dk, \
+    '胶囊图标/右键菜单/关闭逻辑未修'
+assert 'xdotool", "getwindowgeometry' in dk, '全屏隐藏未按多屏几何判断'
+ad = R('usr/local/bin/avery-android')
+assert '--install' in ad and 'binder_state' in ad, '缺少安卓兼容层命令行'
+assert os.path.isfile(os.path.join(ROOT, 'src/usr/share/applications/avery-android.desktop')), \
+    '缺少 APK 关联 desktop'
+assert 'application/vnd.android.package-archive=avery-android.desktop' in mp, \
+    'mimeapps 未关联 APK'
+arch = R('usr/local/bin/avery-arch')
+assert 'arch_info' in arch and '--deb' in arch, '缺少 avery-arch'
+assert 'def arch_info' in R('opt/avery/averylib.py') and 'arch_norm' in R('opt/avery/avery-hwdetect.py'), \
+    '硬件检测未输出规范架构'
+assert "'unsupported'" in R('opt/avery/avery-adapt.py'), '能力矩阵未标注不支持架构'
+assert 'WINE_ARCH_OK' in cp and 'WAYDROID_ARCH_OK' in cp, '兼容层未按架构自适应'
+tune = R('usr/local/bin/avery-tune')
+assert 'avery-menu.xml >/dev/null' in tune and '\n  -s /etc/xdg' not in tune, \
+    '调优脚本的菜单路径仍被写成 -s 字面量'
+assert os.path.isfile(os.path.join(ROOT, 'scripts/selfcheck/gui_smoke.py')), '缺少 GUI 冒烟脚本'
+print("   v111: 白板/胶囊/安卓层/架构自适应 OK")

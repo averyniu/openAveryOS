@@ -1,0 +1,15 @@
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+[Desktop Entry]
+Type=Application
+Name=用安卓兼容层安装 APK
+Name[zh_CN]=用安卓兼容层安装 APK
+Comment=通过 Waydroid 安装安卓应用（需内核 binder）
+Exec=avery-android --install %f
+Icon=package-x-generic
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+Categories=System;
+MimeType=application/vnd.android.package-archive;

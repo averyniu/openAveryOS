@@ -380,7 +380,7 @@ class ThumbPopup(Gtk.Window):
             return
         if what == "close":
             # 胶囊只做"关窗口"，不替用户杀进程（彻底结束走任务管理器，v106 定稿）
-            L.spawn("wmctrl -i -c %s" % self.wid)
+            self.dock.close_window(self.wid)
         else:
             self.dock.minimize(self.wid)
         self.hide()
@@ -399,6 +399,7 @@ class Dock(Gtk.Window):
         self.pinned_children = []
         self.win_buttons = {}
         self.launcher = None
+        self._win_menu = None
 
         self.set_decorated(False)
         self.set_skip_taskbar_hint(True)
@@ -787,6 +788,9 @@ class Dock(Gtk.Window):
         for wid, title in shown:
             short = title[:16] if len(title) <= 16 else title[:15] + "…"
             b = self.win_buttons.get(wid)
+            if b is not None and not getattr(b, "_icon_done", False):
+                # 首次创建时 WM_CLASS 可能还没就绪（或图标主题慢），后续轮询补上正确图标
+                self.set_win_icon(b, wid)
             if b is None:
                 b = Gtk.Button()
                 b.set_relief(Gtk.ReliefStyle.NONE)
@@ -864,20 +868,86 @@ class Dock(Gtk.Window):
             self._cls_cache.clear()
         return res
 
-    def set_win_icon(self, btn, wid):
-        """胶囊里的窗口按钮显示应用图标，不显示窗口标题文字。"""
-        cls = self.win_class(wid)
-        px = None
-        for name in (cls, cls + "-symbolic", "application-x-executable"):
-            if not name:
+    def _app_icon_map(self):
+        """窗口 WM_CLASS → 应用清单里的图标名/路径。很多应用 WM_CLASS 与图标名不一致
+        （比如 "Gnome-terminal" vs org.gnome.Terminal），只按 cls 查图标就对不上（v111 修）。"""
+        mp = getattr(self, "_win_icon_map", None)
+        if mp is not None:
+            return mp
+        mp = {}
+        for a in self.apps:
+            icon = a.get("Icon") or ""
+            if not icon:
                 continue
-            px = L.icon_pix(name, 26)
-            if px:
-                break
-        if px:
+            keys = set()
+            for k in ("StartupWMClass", "_generic"):
+                v = (a.get(k) or "").strip().lower()
+                if v:
+                    keys.add(v)
+            base = os.path.basename(a.get("_path") or "").replace(".desktop", "").lower()
+            if base:
+                keys.add(base)
+            nm = (a.get("_name") or "").strip().lower()
+            if nm:
+                keys.add(nm)
+            for k in keys:
+                mp.setdefault(k, icon)
+        self._win_icon_map = mp
+        return mp
+
+    def _real_icon_pix(self, names, size=26):
+        """只返回真实存在的图标（miss 返回 None，便于判断是否还需要重试）。"""
+        try:
+            from gi.repository import Gtk as _Gtk
+            theme = _Gtk.IconTheme.get_default()
+        except Exception:
+            theme = None
+        for n in names:
+            if not n:
+                continue
+            if n.startswith("/"):
+                if os.path.exists(n):
+                    px = L.icon_pix(n, size)
+                    if px:
+                        return px
+                continue
+            if theme is not None and theme.has_icon(n):
+                px = L.icon_pix(n, size)
+                if px:
+                    return px
+            elif n.startswith("avery"):
+                px = L.icon_pix(n, size)
+                if px:
+                    return px
+        return None
+
+    def window_icon_names(self, wid):
+        cls = self.win_class(wid)
+        names = []
+        if cls:
+            mapped = self._app_icon_map().get(cls)
+            if mapped:
+                names.append(mapped)
+            names += [cls, cls + "-symbolic"]
+        return names
+
+    def set_win_icon(self, btn, wid):
+        """胶囊里的窗口按钮显示应用图标：优先用 .desktop 的 Icon（WM_CLASS 精确匹配），
+        其次图标主题同名图标；首次建按钮时 xprop 可能还拿不到 WM_CLASS，下次轮询再补。"""
+        names = self.window_icon_names(wid)
+        px = self._real_icon_pix(names, 26) if names else None
+        if px is None:
+            px = self._real_icon_pix(["application-x-executable"], 26)
+        if btn.get_image() is not None:
+            btn.set_image(None)
+        if px is not None:
             btn.set_image(Gtk.Image.new_from_pixbuf(px))
+            btn.set_label("")
+            btn._icon_done = bool(self.win_class(wid))
         else:
-            btn.set_label((cls[:2] or "窗"))
+            cls = self.win_class(wid)
+            btn.set_label((cls[:2] if cls else "窗"))
+            btn._icon_done = False
 
     def pin_window(self, wid):
         """右键把当前窗口对应的应用固定到胶囊（写 dock.json 的 pinned 列表）。"""
@@ -1029,6 +1099,20 @@ class Dock(Gtk.Window):
             return
         sh("wmctrl -i -r %s -b add,hidden" % wid)
 
+    def close_window(self, wid):
+        """WM_DELETE_WINDOW 正常关窗；个别窗口不响应 wmctrl 时再补一次 xdotool，
+        避免右键菜单点“关闭窗口”没反应（v111 修）。"""
+        sh("wmctrl -i -c %s 2>/dev/null" % wid)
+        GLib.timeout_add(600, self._close_fallback, wid)
+
+    def _close_fallback(self, wid):
+        alive = sh("wmctrl -l 2>/dev/null")
+        if wid and wid.lower() in alive.lower():
+            dec = self._dec(wid)
+            if dec:
+                sh("xdotool windowclose %s 2>/dev/null" % dec)
+        return False
+
     def restore_min(self, wid):
         dec = self._dec(wid)
         if dec:
@@ -1060,7 +1144,8 @@ class Dock(Gtk.Window):
                 items.append(("最小化到胶囊", lambda: self.minimize(wid)))
             items.append(("激活到当前工作区", "wmctrl -i -a " + wid))
             # 只关窗口；要真杀进程请去任务管理器（那里能看清进程树再决定）
-            items.append(("关闭窗口", "wmctrl -i -c %s" % wid))
+            items.append(("关闭窗口", lambda i=wid: (self.close_window(i),
+                                                   GLib.timeout_add(450, self.refresh_windows))))
             items.append(("彻底结束进程（打开任务管理器）", "avery-taskmgr"))
             for label, cmd in items:
                 it = Gtk.MenuItem(label=label)
@@ -1073,9 +1158,20 @@ class Dock(Gtk.Window):
             it.connect("activate", lambda _w: self.pin_window(wid))
             m.append(Gtk.SeparatorMenuItem())
             m.append(it)
+            # 局部变量菜单在 Python GC 后会被销毁，菜单项时灵时不灵 — 存到 self 上保活
+            self._close_win_menu()
+            self._win_menu = m
             m.show_all()
             m.popup_at_pointer(e)
             return True
+
+    def _close_win_menu(self):
+        try:
+            if getattr(self, "_win_menu", None) is not None:
+                self._win_menu.destroy()
+        except Exception:
+            pass
+        self._win_menu = None
         return False
 
     def _monitor_geo(self):
@@ -1254,8 +1350,27 @@ class Dock(Gtk.Window):
             # 自研桌面层本身也是 fullscreen；它不是演示窗口，不能因此永久藏胶囊。
             typ = subprocess.run(["xprop", "-id", wid, "_NET_WM_WINDOW_TYPE"],
                                  capture_output=True, text=True, timeout=0.5).stdout
-            return "_NET_WM_WINDOW_TYPE_DESKTOP" not in typ and \
-                   "_NET_WM_WINDOW_TYPE_DOCK" not in typ
+            if "_NET_WM_WINDOW_TYPE_DESKTOP" in typ or "_NET_WM_WINDOW_TYPE_DOCK" in typ:
+                return False
+            # 多屏：副屏放全屏视频时，本屏的胶囊不该跟着消失（v111 修）
+            try:
+                mx, my, mw, mh = self._monitor_geo()
+                cx, cy = mx + mw // 2, my + mh // 2
+                geo = subprocess.run(["xdotool", "getwindowgeometry", "--shell", wid],
+                                     capture_output=True, text=True, timeout=0.5).stdout
+                kv = {}
+                for line in geo.splitlines():
+                    if "=" in line:
+                        k, v = line.split("=", 1)
+                        kv[k.strip()] = v.strip()
+                if "X" in kv and "Y" in kv and "WIDTH" in kv and "HEIGHT" in kv:
+                    gx, gy = int(kv["X"]), int(kv["Y"])
+                    gw, gh = int(kv["WIDTH"]), int(kv["HEIGHT"])
+                    if not (gx <= cx <= gx + gw and gy <= cy <= gy + gh):
+                        return False
+            except Exception:
+                pass
+            return True
         except Exception:
             return False
 

@@ -463,9 +463,12 @@ class QuickMenu(Gtk.Window):
         vis = self.msg_box.get_visible()
         if vis:
             self.msg_box.hide()
+            self.msg_box.set_no_show_all(True)
             self.msg_toggle.set_label("消息 ▾")
         else:
             self._fill_msgs()
+            # no_show_all 会把 show_all 一起挡掉：展开前必须先放开，否则消息栏永远弹不出来（v111 修）
+            self.msg_box.set_no_show_all(False)
             self.msg_box.show_all()
             self.msg_toggle.set_label("消息 ▴")
 
@@ -491,6 +494,11 @@ class QuickMenu(Gtk.Window):
         else:
             self._notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
             return
+        before = set()
+        try:
+            before = set(os.listdir(outdir))
+        except Exception:
+            pass
         try:
             p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
@@ -498,18 +506,24 @@ class QuickMenu(Gtk.Window):
             self._notify("截图失败", str(e)[:120])
             return
 
-        def check():
-            if p.poll() is not None and p.returncode not in (0, None):
-                self._notify("截图失败", "截图工具返回 %s" % p.returncode)
-                return False
-            # xfce4-screenshooter 自己起文件名；两种都认
-            hit = os.path.exists(dst) or any(
-                f.startswith("截图-") and f.endswith(".png") and stamp[:13] in f
-                for f in os.listdir(outdir))
-            if hit:
+        def check(tries=1):
+            try:
+                if p.poll() is not None and p.returncode not in (0, None):
+                    self._notify("截图失败", "截图工具返回 %s" % p.returncode)
+                    return False
+                now = set(os.listdir(outdir))
+            except Exception:
+                now = set()
+            # xfce4-screenshooter 自己生成文件名（英文 Screenshot…），按"目录里多出新图片"判定
+            new = [f for f in (now - before) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
+            if os.path.exists(dst) or new:
                 self._notify("已截图", "保存到 ~/图片")
                 return False
-            return True
+            if tries >= 15:
+                self._notify("截图失败", "15 秒内没有生成截图文件")
+                return False
+            GLib.timeout_add_seconds(1, check, tries + 1)
+            return False
         GLib.timeout_add_seconds(1, check)
 
     def _rec(self):

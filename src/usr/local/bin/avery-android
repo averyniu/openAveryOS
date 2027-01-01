@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""openAveryOS 安卓兼容层（Waydroid）命令行封装。
+
+  avery-android --status         查看 Waydroid / 内核 binder / 会话状态
+  avery-android --launch         启动安卓完整界面（waydroid show-full-ui）
+  avery-android --install x.apk  安装 APK（也可由文件管理器双击 .apk 触发）
+  avery-android --list           列出已安装的安卓应用
+  avery-android --test           自检（版本 + 状态集合）
+
+诚实的限制：Waydroid 需要内核的 binder 驱动（binder_linux / binderfs）和特权容器。
+普通虚拟机或容器里通常没有，会在这里给出明确原因，而不是点了没反应。
+"""
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+
+def which(cmd):
+    return shutil.which(cmd) or ""
+
+
+def run(cmd, timeout=20):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
+    except Exception as e:
+        return 127, str(e)
+
+
+def binder_state():
+    """返回 (是否就绪, 说明)。"""
+    paths = sorted(glob.glob("/dev/binder*") + glob.glob("/dev/binderfs/binder*") +
+                   ["/dev/anbox-binder", "/dev/anbox/hwbinder"])
+    for p in paths:
+        if os.path.exists(p):
+            return True, p
+    try:
+        fs = open("/proc/filesystems", encoding="utf-8", errors="ignore").read()
+        has_binderfs = "binder" in fs
+    except Exception:
+        has_binderfs = False
+    if has_binderfs:
+        return False, "内核支持 binderfs，但未挂载（可试：sudo modprobe binder_linux）"
+    return False, "内核未提供 binder 驱动（虚拟机/容器里通常没有；需 modprobe binder_linux）"
+
+
+def waydroid_version():
+    if not which("waydroid"):
+        return ""
+    rc, out = run(["waydroid", "--version"], 5)
+    return (out.splitlines()[-1].strip() if out else "") if rc == 0 or out else ""
+
+
+def session_state():
+    """返回 (运行中?, 原文)。waydroid status 在未初始化时会失败/超时，所以限时。"""
+    if not which("waydroid"):
+        return False, ""
+    rc, out = run(["waydroid", "status"], 6)
+    if rc != 0 and not out:
+        return False, ""
+    m = re.search(r"Session:\s*(\w+)", out)
+    running = bool(m and m.group(1).upper() == "RUNNING")
+    return running, out
+
+
+def collect():
+    inst = bool(which("waydroid"))
+    bk, bmsg = binder_state()
+    running, raw = session_state() if inst else (False, "")
+    return {"installed": inst, "version": waydroid_version() if inst else "",
+            "binder": bk, "binder_msg": bmsg, "session": running, "session_raw": raw}
+
+
+def print_status(info=None):
+    info = info or collect()
+    print("Waydroid: " + (("已安装 " + info["version"]).strip() if info["installed"] else "未安装"))
+    print("内核 binder: " + ("就绪（%s）" % info["binder_msg"] if info["binder"] else info["binder_msg"]))
+    if info["installed"]:
+        print("安卓会话: " + ("运行中" if info["session"] else "未启动"))
+    if not info["installed"]:
+        print("提示：打开「兼容层（Wine / 安卓）」，点 Waydroid 的「安装」即可一键安装。")
+    elif not info["binder"]:
+        print("提示：binder 未就绪，Waydroid 会话起不来；请在支持 binder 的物理机/内核上使用。")
+    return 0 if (info["installed"] and info["binder"]) else 1
+
+
+def ensure_session(timeout=20):
+    if session_state()[0]:
+        return True
+    if not collect()["binder"]:
+        return False
+    subprocess.Popen(["waydroid", "session", "start"], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if session_state()[0]:
+            return True
+        time.sleep(1)
+    return False
+
+
+def cmd_launch():
+    info = collect()
+    if not info["installed"]:
+        print("Waydroid 还没安装，请打开「兼容层」点安装。", file=sys.stderr)
+        return 2
+    if not info["binder"]:
+        print("无法启动：%s" % info["binder_msg"], file=sys.stderr)
+        return 3
+    if not ensure_session():
+        print("安卓会话没起来：请查看 `waydroid status` 或系统日志（binder / 容器服务）。", file=sys.stderr)
+        return 4
+    subprocess.Popen(["waydroid", "show-full-ui"], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("安卓界面已启动（首次可能需要初始化一两分钟）。")
+    return 0
+
+
+def cmd_install(path):
+    info = collect()
+    if not info["installed"]:
+        print("Waydroid 还没安装，请打开「兼容层」点安装。", file=sys.stderr)
+        return 2
+    if not os.path.isfile(path):
+        print("找不到 APK 文件：%s" % path, file=sys.stderr)
+        return 2
+    if not path.lower().endswith(".apk"):
+        print("不是 .apk 文件：%s" % path, file=sys.stderr)
+        return 2
+    if not info["binder"]:
+        print("无法安装：%s" % info["binder_msg"], file=sys.stderr)
+        return 3
+    if not ensure_session():
+        print("安卓会话没起来，无法安装 APK。", file=sys.stderr)
+        return 4
+    rc, out = run(["waydroid", "app", "install", path], 300)
+    if rc == 0:
+        print("已安装：%s（运行 avery-android --launch 打开安卓界面）" % os.path.basename(path))
+        return 0
+    print("安装失败（退出码 %d）：%s" % (rc, out[-300:]), file=sys.stderr)
+    return 5
+
+
+def cmd_list():
+    info = collect()
+    if not info["installed"]:
+        print("Waydroid 还没安装。", file=sys.stderr)
+        return 2
+    rc, out = run(["waydroid", "app", "list"], 10)
+    if rc == 0:
+        print(out or "（还没有已安装的安卓应用）")
+        return 0
+    print("查询失败（退出码 %d）：%s" % (rc, out[-200:]), file=sys.stderr)
+    return 5
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    a = args[0]
+    if a in ("--status", "status"):
+        return print_status()
+    if a in ("--launch", "launch", "start"):
+        return cmd_launch()
+    if a in ("--install", "install"):
+        if len(args) < 2:
+            print("用法：avery-android --install 文件.apk", file=sys.stderr)
+            return 2
+        return cmd_install(args[1])
+    if a in ("--list", "list"):
+        return cmd_list()
+    if a in ("--test", "test"):
+        info = collect()
+        print_status(info)
+        ok = bool(info["installed"]) and bool(info["binder"])
+        print("自检：" + ("通过（Waydroid 可用）" if ok else
+                         "未就绪（这在无 binder 的容器/虚拟机里是预期结果）"))
+        return 0 if ok else 1
+    if a.endswith(".apk") and os.path.exists(a):
+        return cmd_install(a)
+    print("未知参数：%s（用 --help 查看用法）" % a, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

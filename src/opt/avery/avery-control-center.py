@@ -411,15 +411,22 @@ def shot(region=False):
     else:
         notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
         return
+    try:
+        before = set(os.listdir(outdir))
+    except Exception:
+        before = set()
     if not launch(argv):
         notify("截图失败", "截图工具启动失败：%s" % argv[0])
         return
 
     def _check(tries=0):
-        hit = os.path.exists(base) or any(
-            f.startswith("截图-") and f.endswith(".png")
-            and f[len("截图-"):len("截图-") + 13] == stamp[:13]
-            for f in (os.listdir(outdir) if os.path.isdir(outdir) else []))
+        try:
+            now = set(os.listdir(outdir))
+        except Exception:
+            now = set()
+        # 不依赖具体文件名：xfce4-screenshooter 自己起名（Screenshot…），按“新出现图片”判定
+        new = [f for f in (now - before) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
+        hit = os.path.exists(base) or bool(new)
         if hit:
             notify("区域截图完成" if region else "截图完成", "保存到 ~/图片")
             return False

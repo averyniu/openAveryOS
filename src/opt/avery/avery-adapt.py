@@ -139,14 +139,28 @@ def apply_profile(prof, tag):
 
 
 def write_caps(h, tag):
+    import platform
+    arch = str(h.get('arch') or platform.machine() or '').lower()
+    x86_64 = arch in ('x86_64', 'amd64')
+    arm64 = arch in ('aarch64', 'arm64')
+    if x86_64:
+        wine_feat = {'state': 'ok' if h.get('wine') else 'available',
+                     'reason': 'x86_64：可用「兼容层」一键安装 Wine；未装时 state=available'}
+    else:
+        wine_feat = {'state': 'unsupported',
+                     'reason': '架构 %s 不提供 Wine 兼容层（目前仅 x86_64）' % (arch or '?')}
+    if x86_64 or arm64:
+        way_feat = {'state': 'ok' if not h.get('vm') else 'limited',
+                    'reason': '需要内核 binder；虚拟机/容器内可能不可用'}
+    else:
+        way_feat = {'state': 'unsupported',
+                    'reason': '架构 %s 不支持 Waydroid' % (arch or '?')}
     caps = {
-        'arch': h.get('arch'), 'env': 'vm' if h.get('vm') else 'bare', 'profile': tag,
+        'arch': arch, 'env': 'vm' if h.get('vm') else 'bare', 'profile': tag,
         'mem_mb': h.get('mem_mb'),
         'features': {
-            'wine_exe': {'state': 'ok' if h.get('wine') and not h.get('vm') else 'limited',
-                         'reason': '虚拟机内无 3D 且 rpcss 受限，建议真机使用'},
-            'waydroid_apk': {'state': 'ok' if not h.get('vm') else 'limited',
-                             'reason': '需要内核 binder，虚拟机内可能不可用'},
+            'wine_exe': wine_feat,
+            'waydroid_apk': way_feat,
             'compositing': {'state': 'on' if tag == 'hw' else 'off',
                             'reason': '虚拟机软件渲染，关闭合成以保帧率'},
             'dynamic_wallpaper': {'state': 'on' if tag == 'hw' else 'off',

@@ -18,6 +18,27 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 
+# cairo 枚举兜底：个别环境有 pycairo、个别没有，import 失败时退回数值常量
+try:
+    import cairo as _cairo
+    _CONTENT_COLOR = _cairo.Content.COLOR
+except Exception:
+    _cairo = None
+    _CONTENT_COLOR = 0
+
+# cairo 上下文：有 pycairo 时用 cairo.Context(surface)（Gdk.cairo_create 只接受 Gdk.Window，
+# 旧版把 surface 传进去必然 TypeError，导出功能实际是坏的）；没有 pycairo 时退回旧写法。
+def _ctx_for_surface(surf):
+    if _cairo is not None:
+        try:
+            return _cairo.Context(surf)
+        except Exception:
+            pass
+    try:
+        return Gdk.cairo_create(surf)
+    except Exception:
+        return None
+
 # cairo 枚举固定值（不 import cairo 也可用）
 CAP_ROUND = 1
 JOIN_ROUND = 1
@@ -50,6 +71,12 @@ class Whiteboard(Gtk.Window):
         self.paper = "#ffffff"
         self.cur = None
         self.area = None
+        # 离屏缓存：已落笔的笔划画进 cairo surface，鼠标移动时只重绘脏矩形，
+        # 不再每个事件把整页笔划+整张网格重算一遍（v111 流畅度修复）
+        self._surf = None
+        self._surf_key = None
+        self._dirty = None          # 待刷新的脏矩形 [x0, y0, x1, y1]
+        self._flush_id = 0
         # 不靠 is_fullscreen() 猜状态；以窗管发回的 WINDOW_STATE 为准。
         self._fullscreen = False
         self.build()
@@ -204,6 +231,7 @@ class Whiteboard(Gtk.Window):
         i = cb.get_active()
         if 0 <= i < len(PAPERS):
             self.paper = PAPERS[i][1]
+            self.invalidate()
             self.area.queue_draw()
 
     def _paint_swatch(self, w, cr, color):
@@ -229,13 +257,42 @@ class Whiteboard(Gtk.Window):
             cr.stroke()
 
     # ------------------------------------------------------------------ draw
+    def invalidate(self):
+        """页面/纸张/窗口尺寸变化后丢弃离屏缓存，下次 draw 时重建。"""
+        self._surf = None
+        self._surf_key = None
+
+    def _get_surface(self, ww, hh):
+        key = (self.idx, ww, hh, self.paper)
+        if self._surf is not None and self._surf_key == key:
+            return self._surf
+        win = self.area.get_window() if self.area is not None else None
+        if win is None:
+            return None
+        surf = win.create_similar_surface(_CONTENT_COLOR, max(1, ww), max(1, hh))
+        cr = _ctx_for_surface(surf)
+        if cr is None:
+            return None
+        self._fill(cr, ww, hh)
+        for pts, color, width, mode in self.page().strokes:
+            self.stroke(cr, pts, color, width, mode)
+        self._surf = surf
+        self._surf_key = key
+        return surf
+
     def on_draw(self, w, cr):
         try:
-            ww = w.get_allocated_width()
-            hh = w.get_allocated_height()
-            self._fill(cr, ww, hh)
-            for pts, color, width, mode in self.page().strokes:
-                self.stroke(cr, pts, color, width, mode)
+            ww = max(1, w.get_allocated_width())
+            hh = max(1, w.get_allocated_height())
+            surf = self._get_surface(ww, hh)
+            if surf is not None:
+                # 不用每个 move 事件重算整页：直接贴离屏缓存的已曝光区域
+                cr.set_source_surface(surf, 0, 0)
+                cr.paint()
+            else:
+                self._fill(cr, ww, hh)
+                for pts, color, width, mode in self.page().strokes:
+                    self.stroke(cr, pts, color, width, mode)
             if self.cur:
                 self.stroke(cr, *self.cur)
         except Exception as e:            # 绝不让异常把画布留黑
@@ -266,36 +323,98 @@ class Whiteboard(Gtk.Window):
                 cr.set_line_width(width)
         cr.set_line_cap(CAP_ROUND)
         cr.set_line_join(JOIN_ROUND)
-        cr.move_to(*pts[0])
         if len(pts) == 1:
-            cr.line_to(pts[0][0] + 0.1, pts[0][1] + 0.1)
-        for p in pts[1:]:
-            cr.line_to(*p)
+            # 单点也要留痕（原来 line_to(+0.1) 在圆头笔帽下几乎看不见）
+            cr.arc(pts[0][0], pts[0][1], max(0.7, cr.get_line_width() / 2.0), 0, 6.2832)
+            cr.fill()
+            return
+        cr.move_to(*pts[0])
+        if len(pts) == 2:
+            cr.line_to(*pts[1])
+        else:
+            # 中点二次贝塞尔平滑：手写曲线圆顺，不再是一串生硬折线
+            for i in range(1, len(pts) - 1):
+                x0, y0 = pts[i]
+                x1, y1 = pts[i + 1]
+                cr.curve_to(x0, y0, x0, y0, (x0 + x1) / 2.0, (y0 + y1) / 2.0)
+            cr.line_to(*pts[-1])
         cr.stroke()
 
     # ---------------------------------------------------------------- events
+    def _mark_dirty(self, x0, y0, x1, y1):
+        pad = int(self.width * 3.5 + 6)
+        r = [min(x0, x1) - pad, min(y0, y1) - pad, max(x0, x1) + pad, max(y0, y1) + pad]
+        if self._dirty is None:
+            self._dirty = r
+        else:
+            d = self._dirty
+            d[0] = min(d[0], r[0]); d[1] = min(d[1], r[1])
+            d[2] = max(d[2], r[2]); d[3] = max(d[3], r[3])
+        if not self._flush_id:
+            self._flush_id = GLib.timeout_add(16, self._flush_draw)
+
+    def _flush_draw(self):
+        self._flush_id = 0
+        d = self._dirty
+        self._dirty = None
+        if d and self.area is not None:
+            x0 = max(0, int(d[0])); y0 = max(0, int(d[1]))
+            x1 = int(d[2]); y1 = int(d[3])
+            self.area.queue_draw_area(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+        return False
+
     def on_press(self, w, ev):
         if ev.button != 1:
             return False
+        if self.cur is not None:
+            self._finish_stroke()
         self.cur = ([(ev.x, ev.y)], self.color, self.width, self.mode)
         w.grab_focus()          # 点画布后 F11 / Ctrl+Z 一定由白板收到
-        w.queue_draw()
+        self._mark_dirty(ev.x, ev.y, ev.x, ev.y)
         return True
 
     def on_motion(self, w, ev):
         if self.cur is None:
             return False
-        self.cur[0].append((ev.x, ev.y))
-        w.queue_draw()
+        pts = self.cur[0]
+        lx, ly = pts[-1]
+        # 抖动/重复事件丢掉（<0.8px），减少无意义的点与重绘
+        if abs(ev.x - lx) < 0.8 and abs(ev.y - ly) < 0.8:
+            return True
+        pts.append((ev.x, ev.y))
+        self._mark_dirty(lx, ly, ev.x, ev.y)
         return True
+
+    def _bake(self, stroke):
+        """一笔结束后直接画进离屏缓存，避免整页重建。"""
+        if self._surf is None:
+            return
+        try:
+            cr = _ctx_for_surface(self._surf)
+            if cr is None:
+                self.invalidate(); return
+            self.stroke(cr, *stroke)
+        except Exception:
+            self.invalidate()
+
+    def _finish_stroke(self):
+        if self.cur is None:
+            return
+        pts, color, width, mode = self.cur
+        self.cur = None
+        if pts:
+            self.page().strokes.append((pts, color, width, mode))
+            self.page().redo.clear()
+            self._bake((pts, color, width, mode))
+        self._flush_draw()
 
     def on_release(self, w, ev):
         if self.cur is None:
             return False
-        self.page().strokes.append(self.cur)
-        self.page().redo.clear()
-        self.cur = None
-        w.queue_draw()
+        pts = self.cur[0]
+        if abs(ev.x - pts[-1][0]) >= 0.5 or abs(ev.y - pts[-1][1]) >= 0.5:
+            pts.append((ev.x, ev.y))
+        self._finish_stroke()
         return True
 
     def on_key(self, w, ev):
@@ -335,21 +454,25 @@ class Whiteboard(Gtk.Window):
 
     def refresh_page(self):
         self.page_label.set_text("第 %d / %d 页" % (self.idx + 1, len(self.pages)))
+        self.invalidate()
         self.area.queue_draw()
 
     def undo(self):
         if self.page().strokes:
             self.page().redo.append(self.page().strokes.pop())
+            self.invalidate()
             self.area.queue_draw()
 
     def redo(self):
         if self.page().redo:
             self.page().strokes.append(self.page().redo.pop())
+            self.invalidate()
             self.area.queue_draw()
 
     def clear(self):
         self.page().redo = self.page().strokes[:] + self.page().redo
         self.page().strokes = []
+        self.invalidate()
         self.area.queue_draw()
 
     def on_window_state(self, _w, ev):
@@ -399,8 +522,10 @@ class Whiteboard(Gtk.Window):
             raise RuntimeError("画布尚未显示")
         w = max(self.area.get_allocated_width(), 200)
         h = max(self.area.get_allocated_height(), 200)
-        surf = win.create_similar_surface(0x0, w, h)   # 0x0 = CAIRO_CONTENT_COLOR
-        cr = Gdk.cairo_create(surf)
+        surf = win.create_similar_surface(_CONTENT_COLOR, w, h)   # CAIRO_CONTENT_COLOR
+        cr = _ctx_for_surface(surf)
+        if cr is None:
+            raise RuntimeError("缺少 cairo 绑定，无法导出（请安装 python3-cairo）")
         self._fill(cr, w, h)
         for pts, color, width, mode in page.strokes:
             self.stroke(cr, pts, color, width, mode)

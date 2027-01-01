@@ -36,6 +36,14 @@ def gpu():
     return names or 'unknown', paravirt
 
 
+ARCH_MAP = {
+    'x86_64': ('x86_64', 'amd64'), 'amd64': ('x86_64', 'amd64'),
+    'aarch64': ('aarch64', 'arm64'), 'arm64': ('aarch64', 'arm64'),
+    'i386': ('x86', 'i386'), 'i686': ('x86', 'i386'),
+    'armv7l': ('armhf', 'armhf'),
+}
+
+
 def main():
     is_vm, why = vm_env()
     gp, paravirt = gpu()
@@ -45,8 +53,13 @@ def main():
     except Exception:
         pass
     disp = run('xrandr --current 2>/dev/null | grep -m1 " current "')
+    arch = (platform.machine() or '').lower()
+    an, ad = ARCH_MAP.get(arch, (arch, arch))
     data = {
-        'arch': platform.machine(),
+        'arch': arch,
+        'arch_norm': an,
+        'arch_deb': ad,
+        'arch_supported': an in ('x86_64', 'aarch64'),
         'vm': is_vm, 'vm_reason': why,
         'gpu': gp, 'gpu_paravirt': paravirt,
         'cpu': (run('lscpu | grep -m1 "Model name"').split(':', 1)[-1].strip() or 'unknown'),

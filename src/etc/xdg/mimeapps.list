@@ -26,3 +26,5 @@ application/x-msdownload=avery-wine.desktop
 application/vnd.microsoft.portable-executable=avery-wine.desktop
 application/x-msdos-program=avery-wine.desktop
 application/x-msi=avery-wine.desktop
+# 安卓安装包：交给 Waydroid 兼容层（需内核 binder）
+application/vnd.android.package-archive=avery-android.desktop
