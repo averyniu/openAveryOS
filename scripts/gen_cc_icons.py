@@ -6,7 +6,6 @@
 
 用法：python3 gen_cc_icons.py <输出目录>
 """
-import math
 import os
 import sys
 

@@ -1,0 +1,39 @@
+#!/bin/bash
+# Copyright (c) 2026-2027 牛宗瀚Avery
+# SPDX-License-Identifier: GPL-3.0-or-later
+# pre-commit 本地兜底：只查本次改动过的文件，秒级完成。
+# CI（.github/workflows/ci.yml）才是完整关卡；这里挡住最低级的错误。
+# 启用：git config core.hooksPath scripts/git-hooks
+
+set -u
+FILES=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$FILES" ] && exit 0
+
+rc=0
+for f in $FILES; do
+  case "$f" in
+    *.py)
+      python3 -m py_compile "$f" 2>/dev/null || { echo "✗ 编译失败: $f"; rc=1; }
+      if python3 -m pyflakes --version >/dev/null 2>&1; then
+        python3 -m pyflakes "$f" || { echo "✗ pyflakes: $f"; rc=1; }
+      fi
+      # 系统源文件必须带 SPDX 许可头（注意：*.py 分支在前，这里必须并入同一分支）
+      if ! head -8 "$f" | grep -q "SPDX-License-Identifier: GPL-3.0-or-later"; then
+        echo "✗ 缺 SPDX 许可头: $f（见 CONTRIBUTING.md）"; rc=1
+      fi
+      ;;
+    *.sh)
+      bash -n "$f" 2>/dev/null || { echo "✗ 语法错误: $f"; rc=1; }
+      if shellcheck --version >/dev/null 2>&1; then
+        shellcheck -S warning "$f" || { echo "✗ shellcheck: $f"; rc=1; }
+      fi
+      ;;
+  esac
+done
+
+if [ $rc -ne 0 ]; then
+  echo ""
+  echo "pre-commit 拦截：请修复上方问题后再提交。"
+  echo "跳过检查（不建议）：git commit --no-verify"
+fi
+exit $rc
