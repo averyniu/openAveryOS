@@ -1,5 +1,17 @@
 # openAveryOS 7.1 (Aurora) — 发布说明 / Release Notes
 
+## 7.1.1 维护更新（v109，2027-01-01）
+
+- **设置页崩溃修复**：文件共享开关、查看登录记录、卸载确认、清空回收站 4 处 `AttributeError`（`L.CONF`、`self.win`、`render_apps`）已修。
+- **胶囊任务栏**：右键“自动隐藏/固定显示”与设置页统一到 `autohide`，切换不再清空 `pinned/scale`；窗口按钮不再每 3 秒全量重排；`size-changed` 不再产生永不停的 300 ms 定时器；多屏定位不再被拽回主屏中心。
+- **截图/录屏**：`xfce4-screenshooter -s` 改传目录（AI 截图与工具箱全屏截图恢复可用）；maim 区域截图补 `-s`；录屏失败时能看到真实 ffmpeg 报错。
+- **AI 长对话**：历史裁剪不再以孤立的 `tool` 消息开头，避免 OpenAI 兼容接口 400。
+- **其它**：分辨率下拉当前项错位、桌面“主文件夹”`~` 不展开、`GenericName[zh_CN]` 判断、WLAN 连接参数注入、`avery-patch rollback` 路径校验、`%%` 字面量处理。
+
+下载：见 [Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest)（源码包 + `openAveryOS-7.1.1-v109.avgpatch` 增量补丁）。
+
+---
+
 发布日期：2026-12-31　　标签：`v7.1.0`　　作者：牛宗瀚Avery　　许可：GPL-3.0-or-later
 
 ## 一个包内含四件，怎么用

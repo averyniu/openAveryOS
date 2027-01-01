@@ -6,6 +6,14 @@
 许可：**GNU General Public License v3.0 or later（GPL-3.0-or-later）**
 官方仓库：`https://github.com/averyniu/openAveryOS`　　商业授权联系：`2635075393@qq.com`
 
+## 直接下载最新版
+
+- **发布页（推荐）**：[Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest) —— 下载最新版源码包与增量补丁
+- **最新源码 ZIP**：[main 分支源码](https://github.com/averyniu/openAveryOS/archive/refs/heads/main.zip)
+- **已安装 7.1 的系统在线升级**：下载对应版本的 `.avgpatch` 补丁后执行
+  `sudo avery-patch apply openAveryOS-7.1.1-v109.avgpatch`（自动备份，可用 `sudo avery-patch rollback last` 回滚）
+- 完整安装镜像（ISO / qcow2，约数 GB）请在 [Releases](https://github.com/averyniu/openAveryOS/releases) 页按版本选择下载
+
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
 > **必须以相同协议开源**，并保留作者署名与许可证全文。
 
