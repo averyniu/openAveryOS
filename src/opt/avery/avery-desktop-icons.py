@@ -22,6 +22,9 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import averylib as L  # noqa: E402
+
 WALL = "/usr/share/backgrounds/avery-wallpaper.png"
 CUSTOM_WALL = os.path.expanduser("~/.config/avery/custom-wallpaper")
 PROFILE_WALL = os.path.expanduser("~/.config/avery/profile-wallpaper")
@@ -133,6 +136,11 @@ class Desktop(Gtk.Window):
         if sig != getattr(self, "_desk_sig", None):
             self._desk_sig = sig
             self.build_icons()
+        # 语言切换后重建图标标签（7.3.5：英文桌面图标名即时跟随）
+        lang = L.ui_lang()
+        if lang != getattr(self, "_lang", None):
+            self._lang = lang
+            self.build_icons()
         return True
 
     def wallpaper_changed(self):
@@ -170,7 +178,7 @@ class Desktop(Gtk.Window):
                 img = Gtk.Image.new_from_icon_name("application-x-executable",
                                                    Gtk.IconSize.DIALOG)
             inner.pack_start(img, False, False, 0)
-            lab = Gtk.Label(label=label)
+            lab = Gtk.Label(label=L.tr(label))
             lab.set_justify(Gtk.Justification.CENTER)
             inner.pack_start(lab, False, False, 0)
             btn.add(inner)
@@ -215,8 +223,12 @@ def main():
     screen = win.get_screen()
     win.move(0, 0)
     win.set_size_request(screen.get_width(), screen.get_height())
-    win.fullscreen()
+    # 不用 fullscreen()：xfwm4 把全屏窗口放进全屏层（高于普通窗口），会逆转 keep_below，
+    # 桌面层反而盖住 OOBE/对话框并拦截鼠标点击（7.3.5 QEMU 实测真 Bug）。
+    # 改用 move+size_request+show 后 resize 铺满，并再断言一次 keep_below 严格置底。
     win.show_all()
+    win.resize(screen.get_width(), screen.get_height())
+    win.set_keep_below(True)
     # 兜底：如果窗口管理器不给全屏，手动铺满
     GLib.timeout_add(800, lambda: (win.resize(screen.get_width(),
                                                screen.get_height()), False)[1])

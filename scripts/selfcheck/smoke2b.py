@@ -368,4 +368,8 @@ assert 'Always reply in English' in _ai, 'AI 缺英文回复指令'
 # home 属主回归锁：root:root 的 /home/avery 会让 lightdm 写 .Xauthority 被拒、会话秒退回落 greeter
 _fb = R('usr/local/bin/avery-firstboot')
 assert 'chown avery:avery "$AHOME" "$AHOME/.config"' in _fb, 'firstboot 缺 home 顶层属主无条件修复'
+# 桌面层回归锁：fullscreen() 会把 keep_below 桌面层抬进全屏层盖住 OOBE 并拦截鼠标；图标标签须随语言重建
+_di = R('opt/avery/avery-desktop-icons.py')
+assert 'win.fullscreen()' not in _di, 'desktop-icons 仍用 fullscreen（桌面层盖住 OOBE 拦截点击）'
+assert 'L.tr(label)' in _di and 'self._lang' in _di, 'desktop-icons 图标标签未随语言切换重建'
 print("   v116: 首启语言选择/全组件 i18n/缓存 ino 回归锁 OK")
