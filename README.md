@@ -22,6 +22,16 @@
   `openAveryOS-7.3.5-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
   已在 QEMU 实机开机验证（首次开机语言选择 → 自动登录进桌面）；自建见 `scripts/build-full-images.sh` 与 `docs/BUILD.md`
 
+## 实机画面（v7.3.5 最终镜像，QEMU 实测非效果图）
+
+![首次开机语言选择页](docs/img/oobe-language.png)
+
+*首次开机先选语言：简体中文 / English 双语同屏，不需要先懂其中一种；选完整个桌面即时切换，系统区域随之更新。*
+
+![中文桌面](docs/img/desktop-zh-qcow2.png)
+
+*选择中文后的完整桌面（qcow2 安装盘实测）。英文向导与英文桌面见 [README.en.md](README.en.md)。*
+
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
 > **必须以相同协议开源**，并保留作者署名与许可证全文。
 
