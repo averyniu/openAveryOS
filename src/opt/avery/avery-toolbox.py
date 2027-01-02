@@ -54,9 +54,9 @@ def sh(cmd, timeout=120, env=None):
         out = (p.stdout or "") + (p.stderr or "")
         return p.returncode, out.strip()
     except subprocess.TimeoutExpired:
-        return 124, "执行超时（%ss）" % timeout
+        return 124, L.tr("执行超时（%ss）") % timeout
     except Exception as e:
-        return 1, "执行失败：%s" % e
+        return 1, L.tr("执行失败：%s") % e
 
 
 def _uniq(path):
@@ -76,7 +76,7 @@ def _scaffold(name):
     带引号/分号就能注入命令，带空格还会建到错的目录（v106 修）"""
     name = (name or "").strip() or "my-project"
     if not re.fullmatch(r"[\w.\-\u4e00-\u9fa5]{1,40}", name):
-        return 1, "项目名不合法：只允许中文、字母、数字、下划线、点和短横线"
+        return 1, L.tr("项目名不合法：只允许中文、字母、数字、下划线、点和短横线")
     d = os.path.expanduser(os.path.join("~/Projects", name))
     os.makedirs(d, exist_ok=True)
     readme = os.path.join(d, "README.md")
@@ -462,25 +462,25 @@ class Card:
     def build(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.get_style_context().add_class("card")
-        h = Gtk.Label(label=self.spec["t"]); h.set_xalign(0)
+        h = Gtk.Label(label=L.tr(self.spec["t"])); h.set_xalign(0)
         h.get_style_context().add_class("h2")
         box.pack_start(h, False, False, 0)
-        d = Gtk.Label(label=self.spec["d"]); d.set_xalign(0); d.set_line_wrap(True)
+        d = Gtk.Label(label=L.tr(self.spec["d"])); d.set_xalign(0); d.set_line_wrap(True)
         d.get_style_context().add_class("dim")
         box.pack_start(d, False, False, 0)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         f = self.spec["f"]
         if f in ("file", "files", "dir"):
-            btn = Gtk.Button(label=FIELDS[f][0])
+            btn = Gtk.Button(label=L.tr(FIELDS[f][0]))
             btn.connect("clicked", self.pick)
             row.pack_start(btn, False, False, 0)
-            self.lbl = Gtk.Label(label="未选择"); self.lbl.set_xalign(0)
+            self.lbl = Gtk.Label(label=L.tr("未选择")); self.lbl.set_xalign(0)
             self.lbl.get_style_context().add_class("dim")
             row.pack_start(self.lbl, True, True, 0)
         elif f.startswith("text:"):
             _, key, label, default = f.split(":", 3)
-            lb = Gtk.Label(label=label); lb.set_xalign(0)
+            lb = Gtk.Label(label=L.tr(label)); lb.set_xalign(0)
             row.pack_start(lb, False, False, 0)
             e = Gtk.Entry(); e.set_text(default); e.set_width_chars(18)
             self.texts[key] = e
@@ -492,14 +492,14 @@ class Card:
                  "imgconv": ("fmt", "目标格式", "png"), "frames": ("sec", "间隔秒", "2")}.get(self.spec["id"])
         if extra:
             k, lb, dv = extra
-            l2 = Gtk.Label(label=lb); l2.set_xalign(0)
+            l2 = Gtk.Label(label=L.tr(lb)); l2.set_xalign(0)
             row.pack_start(l2, False, False, 0)
             e2 = Gtk.Entry(); e2.set_text(dv); e2.set_width_chars(12)
             self.texts[k] = e2
             row.pack_start(e2, False, False, 0)
             if k == "pw":
                 e2.set_visibility(False)
-        run = Gtk.Button(label="执行")
+        run = Gtk.Button(label=L.tr("执行"))
         run.get_style_context().add_class("suggested-action")
         run.connect("clicked", self.do_run)
         row.pack_end(run, False, False, 0)
@@ -519,23 +519,23 @@ class Card:
     def pick(self, *_):
         f = self.spec["f"]
         kind = Gtk.FileChooserAction.SELECT_FOLDER if f == "dir" else Gtk.FileChooserAction.OPEN
-        dlg = Gtk.FileChooserDialog(title=FIELDS[f][0], parent=self.win, action=kind)
-        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "确定", Gtk.ResponseType.OK)
+        dlg = Gtk.FileChooserDialog(title=L.tr(FIELDS[f][0]), parent=self.win, action=kind)
+        dlg.add_buttons(L.tr("取消"), Gtk.ResponseType.CANCEL, L.tr("确定"), Gtk.ResponseType.OK)
         dlg.set_select_multiple(f == "files")
         if self.spec.get("ext"):
             name, pat = self.spec["ext"].split("|", 1)
-            flt = Gtk.FileFilter(); flt.set_name(name)
+            flt = Gtk.FileFilter(); flt.set_name(L.tr(name))
             for p in pat.split(";"):
                 flt.add_pattern(p)
             dlg.add_filter(flt)
-            fa = Gtk.FileFilter(); fa.set_name("全部文件"); fa.add_pattern("*")
+            fa = Gtk.FileFilter(); fa.set_name(L.tr("全部文件")); fa.add_pattern("*")
             dlg.add_filter(fa)
         if f == "dir":
             dlg.set_current_folder(HOME)
         if dlg.run() == Gtk.ResponseType.OK:
             if f == "files":
                 self.files = dlg.get_filenames()
-                self.lbl.set_text("已选 %d 个文件" % len(self.files))
+                self.lbl.set_text(L.tr("已选 %d 个文件") % len(self.files))
             else:
                 self.arg = dlg.get_filename()
                 self.lbl.set_text(os.path.basename(self.arg) or self.arg)
@@ -552,11 +552,11 @@ class Card:
         a = self.collect()
         f = self.spec["f"]
         if f in ("file", "dir") and not a.get("file"):
-            return self.show("请先选择" + ("文件夹" if f == "dir" else "文件"), True)
+            return self.show(L.tr("请先选择文件夹") if f == "dir" else L.tr("请先选择文件"), True)
         if f == "files" and not a["files"]:
-            return self.show("请先选择文件", True)
+            return self.show(L.tr("请先选择文件"), True)
         if f == "files" and len(a["files"]) < 2 and self.spec["id"] == "pdfmerge":
-            return self.show("PDF 合并至少需要选择 2 个文件", True)
+            return self.show(L.tr("PDF 合并至少需要选择 2 个文件"), True)
         env, pre = None, None
         if self.spec.get("pre"):
             pre = self.spec["pre"](a)
@@ -569,8 +569,8 @@ class Card:
                     os.remove(pre)
                 except OSError:
                     pass
-            return self.show("参数不完整：%s" % e, True)
-        self.show("执行中…", False, True)
+            return self.show(L.tr("参数不完整：%s") % e, True)
+        self.show(L.tr("执行中…"), False, True)
         threading.Thread(target=self._worker, args=(cmd, env, pre), daemon=True).start()
 
     def _worker(self, cmd, env=None, pre=None):
@@ -585,7 +585,7 @@ class Card:
                     pass
         dt = time.time() - t0
         tail = out.strip().splitlines()[-8:]
-        msg = ("✔ 完成（%.1fs）\n" % dt if rc == 0 else "✘ 失败 rc=%s（%.1fs）\n" % (rc, dt)) \
+        msg = (L.tr("✔ 完成（%.1fs）\n") % dt if rc == 0 else L.tr("✘ 失败 rc=%s（%.1fs）\n") % (rc, dt)) \
               + "\n".join(tail[-8:])
         GLib.idle_add(self.show, msg, rc != 0, False)
 
@@ -598,7 +598,7 @@ class Card:
 
 class Win(Gtk.Window):
     def __init__(self, page="office"):
-        super().__init__(title="本地工具箱")
+        super().__init__(title=L.tr("本地工具箱"))
         self.set_default_size(1180, 900)
         self.set_position(Gtk.WindowPosition.CENTER)
         try:
@@ -614,7 +614,7 @@ class Win(Gtk.Window):
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         side.get_style_context().add_class("side")
         side.set_size_request(220, -1)
-        head = Gtk.Label(); head.set_markup("<b>本地工具箱</b>"); head.set_xalign(0)
+        head = Gtk.Label(); head.set_markup("<b>%s</b>" % GLib.markup_escape_text(L.tr("本地工具箱"))); head.set_xalign(0)
         head.set_margin_top(18); head.set_margin_bottom(10); head.set_margin_start(18)
         side.pack_start(head, False, False, 0)
 
@@ -626,13 +626,13 @@ class Win(Gtk.Window):
         self.buttons = {}
         for key, title, _sub, _acts in INDUSTRIES:
             btn = Gtk.Button(); btn.set_relief(Gtk.ReliefStyle.NONE)
-            lb = Gtk.Label(label=title); lb.set_xalign(0); lb.set_margin_start(8)
+            lb = Gtk.Label(label=L.tr(title)); lb.set_xalign(0); lb.set_margin_start(8)
             btn.add(lb)
             btn.connect("clicked", lambda *a, k=key: self.show_page(k))
             side.pack_start(btn, False, False, 0)
             self.buttons[key] = btn
 
-        foot = Gtk.Label(label="所有操作都在这台电脑本地执行")
+        foot = Gtk.Label(label=L.tr("所有操作都在这台电脑本地执行"))
         foot.get_style_context().add_class("dim")
         foot.set_margin_bottom(12)
         side.pack_end(foot, False, False, 0)
@@ -647,9 +647,9 @@ class Win(Gtk.Window):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
             box.set_margin_top(18); box.set_margin_bottom(18)
             box.set_margin_start(20); box.set_margin_end(20)
-            h = Gtk.Label(label=spec[1]); h.set_xalign(0); h.get_style_context().add_class("h1")
+            h = Gtk.Label(label=L.tr(spec[1])); h.set_xalign(0); h.get_style_context().add_class("h1")
             box.pack_start(h, False, False, 0)
-            sub = Gtk.Label(label=spec[2]); sub.set_xalign(0); sub.set_line_wrap(True)
+            sub = Gtk.Label(label=L.tr(spec[2])); sub.set_xalign(0); sub.set_line_wrap(True)
             sub.get_style_context().add_class("dim")
             box.pack_start(sub, False, False, 0)
             if key == "apps":
@@ -707,7 +707,7 @@ class Win(Gtk.Window):
             items = sorted(buckets.get(zh, []), key=lambda x: x["_name"])
             if not items:
                 continue
-            head = Gtk.Label(label=zh + "（%d）" % len(items))
+            head = Gtk.Label(label=L.tr(zh) + L.tr("（%d）") % len(items))
             head.set_xalign(0)
             head.get_style_context().add_class("h2")
             wrap.pack_start(head, False, False, 0)
@@ -739,8 +739,8 @@ class Win(Gtk.Window):
                 shown += 1
             wrap.pack_start(flow, False, False, 0)
         if not shown:
-            wrap.pack_start(Gtk.Label(label="没有读到已安装的应用"), False, False, 0)
-        tip = Gtk.Label(label="共 %d 个应用 · 图标和名称都保留各自开源项目的原样，没有改写" % shown)
+            wrap.pack_start(Gtk.Label(label=L.tr("没有读到已安装的应用")), False, False, 0)
+        tip = Gtk.Label(label=L.tr("共 %d 个应用 · 图标和名称都保留各自开源项目的原样，没有改写") % shown)
         tip.get_style_context().add_class("dim")
         tip.set_xalign(0)
         wrap.pack_start(tip, False, False, 0)

@@ -31,17 +31,23 @@ def rule_plan(files):
         ext = os.path.splitext(f)[1].lower()
         for cat, exts in RULES:
             if ext in exts:
-                out.append({"file": f, "dir": cat, "why": "扩展名 %s" % ext})
+                out.append({"file": f, "dir": L.tr(cat), "why": L.tr("扩展名 %s") % ext})
                 break
         else:
-            out.append({"file": f, "dir": "其他", "why": "无匹配类型"})
+            out.append({"file": f, "dir": L.tr("其他"), "why": L.tr("无匹配类型")})
     return out
 
 def ai_plan(path, files, cfg):
     listing = "\n".join(files[:120])
-    prompt = ("下面是目录 %s 里的文件列表。请把它们按用途分成若干个子文件夹（中文命名，2-6 个字），"
-              "只输出 JSON 数组，每项 {\"file\":\"原文件名\",\"dir\":\"子文件夹名\",\"why\":\"一句话理由\"}。"
-              "不要输出解释文字。\n\n%s" % (path, listing))
+    if L.ui_lang() == "en":
+        prompt = ("Below is the file list of directory %s. Group the files into subfolders by purpose "
+                  "(English names, 1-3 words). Output ONLY a JSON array; each item: "
+                  "{\"file\":\"original file name\",\"dir\":\"subfolder name\",\"why\":\"one-sentence reason\"}. "
+                  "No extra text.\n\n%s" % (path, listing))
+    else:
+        prompt = ("下面是目录 %s 里的文件列表。请把它们按用途分成若干个子文件夹（中文命名，2-6 个字），"
+                  "只输出 JSON 数组，每项 {\"file\":\"原文件名\",\"dir\":\"子文件夹名\",\"why\":\"一句话理由\"}。"
+                  "不要输出解释文字。\n\n%s" % (path, listing))
     body = {"model": cfg["model"], "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.2, "max_tokens": 2000}
     req = urllib.request.Request(cfg["base"].rstrip("/") + "/chat/completions",
@@ -58,7 +64,7 @@ def ai_plan(path, files, cfg):
 
 class Win(Gtk.Window):
     def __init__(self, path):
-        super().__init__(title="Avery 智能整理")
+        super().__init__(title=L.tr("Avery 智能整理"))
         self.path = os.path.abspath(os.path.expanduser(path))
         self.set_default_size(780, 560)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -71,11 +77,11 @@ class Win(Gtk.Window):
         self.add(root)
 
         head = Gtk.Box(spacing=8)
-        head.pack_start(Gtk.Label(label="目录："), False, False, 0)
+        head.pack_start(Gtk.Label(label=L.tr("目录：")), False, False, 0)
         self.e_path = Gtk.Entry()
         self.e_path.set_text(self.path)
         head.pack_start(self.e_path, True, True, 0)
-        b_scan = Gtk.Button(label="分析")
+        b_scan = Gtk.Button(label=L.tr("分析"))
         b_scan.connect("clicked", self.analyze)
         head.pack_start(b_scan, False, False, 0)
         root.pack_start(head, False, False, 0)
@@ -87,7 +93,7 @@ class Win(Gtk.Window):
         store = Gtk.ListStore(bool, str, str, str)
         self.store = store
         tv = Gtk.TreeView(model=store)
-        for i, (title, w) in enumerate((("", 40), ("文件", 300), ("移动到", 160), ("理由", 220))):
+        for i, (title, w) in enumerate((("", 40), (L.tr("文件"), 300), (L.tr("移动到"), 160), (L.tr("理由"), 220))):
             if i == 0:
                 cr = Gtk.CellRendererToggle()
                 cr.set_property("activatable", True)
@@ -105,11 +111,11 @@ class Win(Gtk.Window):
         root.pack_start(sw, True, True, 0)
 
         bar = Gtk.Box(spacing=8)
-        self.btn_apply = Gtk.Button(label="应用整理")
+        self.btn_apply = Gtk.Button(label=L.tr("应用整理"))
         self.btn_apply.set_sensitive(False)
         self.btn_apply.connect("clicked", self.apply)
         bar.pack_start(self.btn_apply, False, False, 0)
-        b_undo = Gtk.Button(label="撤销上一次整理")
+        b_undo = Gtk.Button(label=L.tr("撤销上一次整理"))
         b_undo.connect("clicked", self.undo)
         bar.pack_start(b_undo, False, False, 0)
         self.lbl_ai = Gtk.Label(); self.lbl_ai.set_xalign(0)
@@ -135,28 +141,28 @@ class Win(Gtk.Window):
         if not os.path.isdir(p):
             self.store.clear(); self.plan = []
             self.btn_apply.set_sensitive(False)
-            self.status.set_text("这个路径不是一个可读目录：%s" % p)
+            self.status.set_text(L.tr("这个路径不是一个可读目录：%s") % p)
             return
         if not os.access(p, os.R_OK | os.W_OK):
             self.store.clear(); self.plan = []
             self.btn_apply.set_sensitive(False)
-            self.status.set_text("没有读写权限：%s（整理需要能创建子目录并移动文件）" % p)
+            self.status.set_text(L.tr("没有读写权限：%s（整理需要能创建子目录并移动文件）") % p)
             return
         self.path = p
         files = self.files()
         self.store.clear()
         self.plan = []
         if not files:
-            self.status.set_text("这个目录里没有可整理的文件。")
+            self.status.set_text(L.tr("这个目录里没有可整理的文件。"))
             return
         cfg = L.ai_config()
         if L.ai_ready():
-            self.status.set_text("正在让 %s 分析 %d 个文件…" % (cfg["model"], len(files)))
+            self.status.set_text(L.tr("正在让 %s 分析 %d 个文件…") % (cfg["model"], len(files)))
             threading.Thread(target=self.ai_work, args=(files, cfg), daemon=True).start()
         else:
             self.plan = rule_plan(files)
             self.fill()
-            self.status.set_text("未配置 AI，使用内置规则整理（按文件类型）。共 %d 个文件。" % len(files))
+            self.status.set_text(L.tr("未配置 AI，使用内置规则整理（按文件类型）。共 %d 个文件。") % len(files))
 
     def ai_work(self, files, cfg):
         try:
@@ -164,12 +170,12 @@ class Win(Gtk.Window):
             GLib.idle_add(self.fill_ai, plan, len(files))
         except Exception as e:
             GLib.idle_add(self.fill_ai, rule_plan(files), len(files),
-                          "AI 分析失败（%s），已回退到内置规则。" % str(e)[:60])
+                          L.tr("AI 分析失败（%s），已回退到内置规则。") % str(e)[:60])
 
     def fill_ai(self, plan, n, msg=""):
         self.plan = plan
         self.fill()
-        self.status.set_text((msg + " ") + "AI 给出 %d 条整理建议，确认后点「应用整理」。" % n)
+        self.status.set_text((msg + " ") + L.tr("AI 给出 %d 条整理建议，确认后点「应用整理」。") % n)
         return False
 
     def fill(self):
@@ -216,7 +222,7 @@ class Win(Gtk.Window):
                         continue
                 moves.append((src, dst_dir, dst))
         if not moves:
-            self.status.set_text("没有需要移动的文件。")
+            self.status.set_text(L.tr("没有需要移动的文件。"))
             return
         done = []
         for src, d, dst in moves:
@@ -225,9 +231,9 @@ class Win(Gtk.Window):
                 shutil.move(src, dst)
                 done.append([src, dst])
             except Exception as e:
-                self.status.set_text("移动失败：%s" % e)
+                self.status.set_text(L.tr("移动失败：%s") % e)
         if not done:
-            self.status.set_text("没有文件被移动；请检查目录权限或文件是否已被移走。")
+            self.status.set_text(L.tr("没有文件被移动；请检查目录权限或文件是否已被移走。"))
             return
         log = os.path.expanduser("~/.local/share/avery/organize-%s.json" % time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(os.path.dirname(log), exist_ok=True)
@@ -235,14 +241,14 @@ class Win(Gtk.Window):
             json.dump(done, f, ensure_ascii=False, indent=1)
         self.last_log = log
         L.audit("organize", "%s → %d 个文件" % (self.path, len(done)))
-        tip = "已整理 %d 个文件。" % len(done)
+        tip = L.tr("已整理 %d 个文件。") % len(done)
         if renamed:
-            tip += "其中 %d 个因目标同名已自动加编号（如 -2）并入。" % len(renamed)
+            tip += L.tr("其中 %d 个因目标同名已自动加编号（如 -2）并入。") % len(renamed)
         if skipped:
-            tip += "有 %d 个同名文件连编号都满了，未移动（%s）。" % (len(skipped), skipped[0])
+            tip += L.tr("有 %d 个同名文件连编号都满了，未移动（%s）。") % (len(skipped), skipped[0])
         if missing:
-            tip += "有 %d 个文件在分析后已不存在（%s）。" % (len(missing), missing[0])
-        self.status.set_text(tip + "记录：%s" % log)
+            tip += L.tr("有 %d 个文件在分析后已不存在（%s）。") % (len(missing), missing[0])
+        self.status.set_text(tip + L.tr("记录：%s") % log)
         self.analyze()
 
     def undo(self, *a):
@@ -252,7 +258,7 @@ class Win(Gtk.Window):
                            os.listdir(os.path.dirname(L.AUDIT)) if f.startswith("organize-")])
             log = logs[-1] if logs else None
         if not log:
-            self.status.set_text("没有可撤销的整理记录。")
+            self.status.set_text(L.tr("没有可撤销的整理记录。"))
             return
         try:
             with open(log, encoding="utf-8") as f:
@@ -261,25 +267,25 @@ class Win(Gtk.Window):
             bad = []
             for src, dst in done:
                 if not os.path.exists(dst):
-                    bad.append(os.path.basename(dst) + "（已被移走）")
+                    bad.append(os.path.basename(dst) + L.tr("（已被移走）"))
                     continue
                 if os.path.exists(src):
-                    bad.append(os.path.basename(src) + "（原位置已有同名文件）")
+                    bad.append(os.path.basename(src) + L.tr("（原位置已有同名文件）"))
                     continue
                 try:
                     os.makedirs(os.path.dirname(src), exist_ok=True)
                     shutil.move(dst, src)
                     n += 1
                 except Exception as e:
-                    bad.append(os.path.basename(dst) + "（%s）" % str(e)[:40])
-            tip = "已撤销 %d 个文件的移动。" % n
+                    bad.append(os.path.basename(dst) + L.tr("（%s）") % str(e)[:40])
+            tip = L.tr("已撤销 %d 个文件的移动。") % n
             if bad:
-                tip += "未撤销 %d 个：%s" % (len(bad), "；".join(bad[:3]))
+                tip += L.tr("未撤销 %d 个：%s") % (len(bad), L.tr("；").join(bad[:3]))
             self.status.set_text(tip)
             L.audit("organize-undo", "%d 个文件" % n)
             self.analyze()
         except Exception as e:
-            self.status.set_text("撤销失败：%s" % e)
+            self.status.set_text(L.tr("撤销失败：%s") % e)
 
 
 def main():

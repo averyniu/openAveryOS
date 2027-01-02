@@ -1,7 +1,7 @@
-PRETTY_NAME="openAveryOS 7"
+PRETTY_NAME="openAveryOS 7.3.5"
 NAME="openAveryOS"
-VERSION="7 (Aurora)"
-VERSION_ID="7"
+VERSION="7.3.5 (Aurora)"
+VERSION_ID="7.3.5"
 VERSION_CODENAME=aurora
 ID=openaveryos
 ID_LIKE=ubuntu debian

@@ -11,7 +11,10 @@ draw 回调中抛异常，GTK 就把整块 DrawingArea 留成黑色。
 现在：① 线帽/连接用固定数值常量；② 导出 PNG 用 Gdk.Window 建 surface；
 ③ on_draw 全包 try/except，异常时画白底并提示，绝不黑屏。
 """
-import os, time, subprocess
+import os, sys, time, subprocess
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import averylib as L  # noqa: E402
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -60,7 +63,7 @@ class Page:
 
 class Whiteboard(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Avery 白板")
+        super().__init__(title=L.tr("Avery 白板"))
         self.set_default_size(1280, 800)
         self.set_position(Gtk.WindowPosition.CENTER)
         self.pages = [Page()]
@@ -96,8 +99,8 @@ class Whiteboard(Gtk.Window):
         vb.pack_start(bar, False, False, 0)
 
         def tb(label, tip, cb, cls=""):
-            b = Gtk.Button(label=label)
-            b.set_tooltip_text(tip)
+            b = Gtk.Button(label=L.tr(label))
+            b.set_tooltip_text(L.tr(tip))
             b.connect("clicked", lambda *_: cb())
             if cls:
                 b.get_style_context().add_class(cls)
@@ -122,7 +125,7 @@ class Whiteboard(Gtk.Window):
             bar.pack_start(b, False, False, 0)
 
         bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 6)
-        bar.pack_start(Gtk.Label(label="粗细"), False, False, 0)
+        bar.pack_start(Gtk.Label(label=L.tr("粗细")), False, False, 0)
         self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 1, 40, 1)
         self.scale.set_value(self.width)
         self.scale.set_size_request(120, -1)
@@ -148,24 +151,24 @@ class Whiteboard(Gtk.Window):
         pbar.set_size_request(96, -1)
         mid.pack_start(pbar, False, False, 0)
 
-        self.page_label = Gtk.Label(label="第 1 / 1 页")
+        self.page_label = Gtk.Label(label=L.tr("第 1 / 1 页"))
         pbar.pack_start(self.page_label, False, False, 0)
 
-        b_add = Gtk.Button.new_with_label("＋ 加页")
+        b_add = Gtk.Button.new_with_label(L.tr("＋ 加页"))
         b_add.connect("clicked", lambda *_: self.add_page())
         pbar.pack_start(b_add, False, False, 0)
 
-        b_prev = Gtk.Button.new_with_label("◀ 上一页")
+        b_prev = Gtk.Button.new_with_label(L.tr("◀ 上一页"))
         b_prev.connect("clicked", lambda *_: self.flip(-1))
         pbar.pack_start(b_prev, False, False, 0)
 
-        b_next = Gtk.Button.new_with_label("下一页 ▶")
+        b_next = Gtk.Button.new_with_label(L.tr("下一页 ▶"))
         b_next.connect("clicked", lambda *_: self.flip(1))
         pbar.pack_start(b_next, False, False, 0)
 
         paper_box = Gtk.ComboBoxText()
         for name, _v in PAPERS:
-            paper_box.append_text(name)
+            paper_box.append_text(L.tr(name))
         paper_box.set_active(0)
         paper_box.connect("changed", self._on_paper)
         pbar.pack_start(paper_box, False, False, 0)
@@ -185,7 +188,7 @@ class Whiteboard(Gtk.Window):
         self.area.set_can_focus(True)
         frame.add(self.area)
 
-        self.status = Gtk.Label(label="左键书写 · Ctrl+Z 撤销 · F11 全屏 · 导出可合成 PDF")
+        self.status = Gtk.Label(label=L.tr("左键书写 · Ctrl+Z 撤销 · F11 全屏 · 导出可合成 PDF"))
         self.status.set_xalign(0)
         self.status.set_margin_start(10)
         self.status.set_margin_end(10)
@@ -218,7 +221,7 @@ class Whiteboard(Gtk.Window):
     def set_mode(self, m):
         self.mode = m
         name = {"pen": "画笔", "highlighter": "荧光笔", "eraser": "橡皮"}[m]
-        self.status.set_text("当前工具：%s" % name)
+        self.status.set_text(L.tr("当前工具：%s") % L.tr(name))
 
     def set_color(self, c):
         self.color = c
@@ -302,7 +305,7 @@ class Whiteboard(Gtk.Window):
                 cr.fill()
                 cr.set_source_rgb(0.8, 0.1, 0.1)
                 cr.move_to(12, 24)
-                cr.show_text("白板绘制异常：%s" % e)
+                cr.show_text(L.tr("白板绘制异常：%s") % e)
             except Exception:
                 pass
         return False
@@ -453,7 +456,7 @@ class Whiteboard(Gtk.Window):
             self.refresh_page()
 
     def refresh_page(self):
-        self.page_label.set_text("第 %d / %d 页" % (self.idx + 1, len(self.pages)))
+        self.page_label.set_text(L.tr("第 %d / %d 页") % (self.idx + 1, len(self.pages)))
         self.invalidate()
         self.area.queue_draw()
 
@@ -519,22 +522,22 @@ class Whiteboard(Gtk.Window):
         """把某一页画到 surface 再存 PNG：surface 由 Gdk.Window 创建，无需 import cairo。"""
         win = self.area.get_window()
         if win is None:
-            raise RuntimeError("画布尚未显示")
+            raise RuntimeError(L.tr("画布尚未显示"))
         w = max(self.area.get_allocated_width(), 200)
         h = max(self.area.get_allocated_height(), 200)
         surf = win.create_similar_surface(_CONTENT_COLOR, w, h)   # CAIRO_CONTENT_COLOR
         cr = _ctx_for_surface(surf)
         if cr is None:
-            raise RuntimeError("缺少 cairo 绑定，无法导出（请安装 python3-cairo）")
+            raise RuntimeError(L.tr("缺少 cairo 绑定，无法导出（请安装 python3-cairo）"))
         self._fill(cr, w, h)
         for pts, color, width, mode in page.strokes:
             self.stroke(cr, pts, color, width, mode)
         surf.write_to_png(path)
 
     def save_png(self):
-        d = Gtk.FileChooserDialog(title="保存当前页", parent=self, action=Gtk.FileChooserAction.SAVE)
-        d.add_buttons("取消", Gtk.ResponseType.CANCEL, "保存", Gtk.ResponseType.OK)
-        d.set_current_name("白板-%s.png" % time.strftime("%Y%m%d-%H%M%S"))
+        d = Gtk.FileChooserDialog(title=L.tr("保存当前页"), parent=self, action=Gtk.FileChooserAction.SAVE)
+        d.add_buttons(L.tr("取消"), Gtk.ResponseType.CANCEL, L.tr("保存"), Gtk.ResponseType.OK)
+        d.set_current_name(L.tr("白板-%s.png") % time.strftime("%Y%m%d-%H%M%S"))
         d.set_do_overwrite_confirmation(True)
         try:
             pics = subprocess.run(["xdg-user-dir", "PICTURES"], capture_output=True,
@@ -546,13 +549,13 @@ class Whiteboard(Gtk.Window):
         if d.run() == Gtk.ResponseType.OK:
             try:
                 self.render_page(self.page(), d.get_filename())
-                self.status.set_text("已保存：%s" % d.get_filename())
+                self.status.set_text(L.tr("已保存：%s") % d.get_filename())
             except Exception as e:
-                self.status.set_text("保存失败：%s" % e)
+                self.status.set_text(L.tr("保存失败：%s") % e)
         d.destroy()
 
     def export(self):
-        out = os.path.expanduser("~/白板导出-%s" % time.strftime("%Y%m%d-%H%M%S"))
+        out = os.path.expanduser("~/" + L.tr("白板导出-%s") % time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(out, exist_ok=True)
         files = []
         for i, p in enumerate(self.pages, 1):
@@ -561,7 +564,7 @@ class Whiteboard(Gtk.Window):
                 self.render_page(p, f)
                 files.append(f)
             except Exception as e:
-                self.status.set_text("导出失败：%s" % e)
+                self.status.set_text(L.tr("导出失败：%s") % e)
                 return
         pdf = out + ".pdf"
         ok = False
@@ -585,9 +588,9 @@ class Whiteboard(Gtk.Window):
             except Exception as e:
                 err = str(e)
         if ok:
-            self.status.set_text("已导出：%s （PNG+PDF）" % out)
+            self.status.set_text(L.tr("已导出：%s （PNG+PDF）") % out)
         else:
-            self.status.set_text("已导出 PNG：%s（PDF 合成不可用：%s）" % (out, err[:80]))
+            self.status.set_text(L.tr("已导出 PNG：%s（PDF 合成不可用：%s）") % (out, err[:80]))
 
 
 def main():

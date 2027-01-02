@@ -99,17 +99,33 @@ GROUPS = [
               ("link", "多设备协同")]),
     ("个性化", [("desktop", "桌面和个性化"), ("display", "显示和亮度"),
                 ("sound", "声音"), ("notify", "通知和状态栏")]),
-    ("系统", [("system", "系统"), ("apps", "应用"), ("health", "健康使用设备"),
+    ("系统", [("system", "系统"), ("lang", "语言"), ("apps", "应用"), ("health", "健康使用设备"),
               ("access", "辅助功能"), ("storage", "存储"), ("power", "电源和电池"),
               ("touchpad", "触控板"), ("bio", "生物识别和密码"),
               ("privacy", "隐私和安全"), ("user", "用户")]),
     ("Avery", [("tools", "工具与优化"), ("ai", "AI 助手")]),
 ]
 
+# 导航专用翻译：导航里的「应用」是 Apps，与按钮「应用」(Apply) 含义不同，
+# 不能共用 tr() 的同一词条，所以单列一份。
+NAV_EN = {
+    "连接": "Connectivity", "蓝牙": "Bluetooth", "网络": "Network", "多设备协同": "Multi-device",
+    "个性化": "Personalization", "桌面和个性化": "Desktop & personalization",
+    "显示和亮度": "Display & brightness", "声音": "Sound", "通知和状态栏": "Notifications & status bar",
+    "系统": "System", "语言": "Language", "应用": "Apps", "健康使用设备": "Digital wellbeing",
+    "辅助功能": "Accessibility", "存储": "Storage", "电源和电池": "Power & battery",
+    "触控板": "Touchpad", "生物识别和密码": "Biometrics & password",
+    "隐私和安全": "Privacy & security", "用户": "Users",
+    "工具与优化": "Tools & optimization", "AI 助手": "AI Assistant",
+}
+
+def nav_tr(s):
+    return NAV_EN.get(s, s) if L.ui_lang() == "en" else s
+
 
 class Win(Gtk.Window):
     def __init__(self, page=None):
-        super().__init__(title="Avery 设置")
+        super().__init__(title=L.tr("Avery 设置"))
         self.set_default_size(1160, 900)
         self.set_position(Gtk.WindowPosition.CENTER)
         try:
@@ -140,7 +156,9 @@ class Win(Gtk.Window):
         except Exception:
             logo.set_from_icon_name("avery", Gtk.IconSize.BUTTON)
         head.pack_start(logo, False, False, 0)
-        lt = Gtk.Label(); lt.set_markup("<b>设置</b>"); lt.set_xalign(0)
+        lt = Gtk.Label(); lt.set_markup("<b>%s</b>" % GLib.markup_escape_text(L.tr("设置")))
+        lt.set_xalign(0)
+        self._side_title = lt
         head.pack_start(lt, False, False, 0)
         side.pack_start(head, False, False, 0)
 
@@ -158,12 +176,15 @@ class Win(Gtk.Window):
 
         self.pages = {}          # key -> builder
         self.buttons = {}        # key -> nav button
+        self._nav_labels = []    # (key, label widget)：语言切换后就地更新
+        self._group_labels = []  # (中文名, label widget)
         self.cur = None
         for gname, items in GROUPS:
-            gl = Gtk.Label(label=gname); gl.set_xalign(0)
+            gl = Gtk.Label(label=nav_tr(gname)); gl.set_xalign(0)
             gl.get_style_context().add_class("group")
             gl.set_margin_top(10); gl.set_margin_start(18); gl.set_margin_bottom(2)
             self.nav.pack_start(gl, False, False, 0)
+            self._group_labels.append((gname, gl))
             for key, label in items:
                 if key == "touchpad" and not self.has_tp:
                     continue
@@ -182,12 +203,13 @@ class Win(Gtk.Window):
                     ic.set_from_icon_name({"touchpad": "input-touchpad"}.get(key, "avery"),
                                           Gtk.IconSize.BUTTON)
                 hb.pack_start(ic, False, False, 0)
-                lab = Gtk.Label(label=label); lab.set_xalign(0)
+                lab = Gtk.Label(label=nav_tr(label)); lab.set_xalign(0)
                 hb.pack_start(lab, True, True, 0)
                 btn.add(hb)
                 btn.connect("clicked", lambda *a, k=key: self.show_page(k))
                 self.nav.pack_start(btn, False, False, 0)
                 self.buttons[key] = btn
+                self._nav_labels.append((key, label, lab))
 
         self.show_page(page if page in self.buttons else "system")
         self.connect("destroy", Gtk.main_quit)
@@ -219,13 +241,29 @@ class Win(Gtk.Window):
         if key in self.buttons:
             self.buttons[key].get_style_context().add_class("on")
 
+    def refresh_lang(self):
+        """语言切换后就地重绘：标题、导航、全部页面缓存清掉重建（当前页保持）。"""
+        self.set_title(L.tr("Avery 设置"))
+        self._side_title.set_markup("<b>%s</b>" % GLib.markup_escape_text(L.tr("设置")))
+        for gname, gl in self._group_labels:
+            gl.set_text(nav_tr(gname))
+        for _key, label, lab in self._nav_labels:
+            lab.set_text(nav_tr(label))
+        cur = self.cur
+        for w in self.pages.values():
+            w.destroy()
+        self.pages = {}
+        if cur:
+            self.show_page(cur)
+
     # ---------------- 组件 ----------------
+    # 所有显示文案统一经 L.tr：中文为源语言，英文环境查 averylib.ZH2EN（7.3.5 语言选择）。
     def head(self, title, sub=None):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        l = Gtk.Label(label=title); l.get_style_context().add_class("h1"); l.set_xalign(0)
+        l = Gtk.Label(label=L.tr(title)); l.get_style_context().add_class("h1"); l.set_xalign(0)
         b.pack_start(l, False, False, 0)
         if sub:
-            s = Gtk.Label(label=sub); s.get_style_context().add_class("dim"); s.set_xalign(0)
+            s = Gtk.Label(label=L.tr(sub)); s.get_style_context().add_class("dim"); s.set_xalign(0)
             s.set_line_wrap(True)
             b.pack_start(s, False, False, 0)
         return b
@@ -234,31 +272,31 @@ class Win(Gtk.Window):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         b.get_style_context().add_class("card")
         if title:
-            l = Gtk.Label(); l.set_markup("<b>%s</b>" % GLib.markup_escape_text(title))
+            l = Gtk.Label(); l.set_markup("<b>%s</b>" % GLib.markup_escape_text(L.tr(title)))
             l.set_xalign(0); b.pack_start(l, False, False, 0)
         return b
 
     def info(self, text, mono=False):
-        l = Gtk.Label(); l.set_text(text)
+        l = Gtk.Label(); l.set_text(L.tr(text))
         l.get_style_context().add_class("mono" if mono else "dim")
         l.set_xalign(0); l.set_line_wrap(True); l.set_selectable(True)
         return l
 
     def kv(self, k, v):
         b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        kl = Gtk.Label(label=k); kl.set_xalign(0); kl.set_size_request(120, -1)
+        kl = Gtk.Label(label=L.tr(k)); kl.set_xalign(0); kl.set_size_request(120, -1)
         kl.get_style_context().add_class("k")
         if isinstance(v, Gtk.Widget):
             b.pack_start(kl, False, False, 0)
             b.pack_start(v, True, True, 0)
             return b
-        vl = Gtk.Label(label=str(v)); vl.set_xalign(0); vl.set_line_wrap(True); vl.set_selectable(True)
+        vl = Gtk.Label(label=L.tr(str(v))); vl.set_xalign(0); vl.set_line_wrap(True); vl.set_selectable(True)
         b.pack_start(kl, False, False, 0); b.pack_start(vl, True, True, 0)
         return b
 
     def switch(self, label, active, cb, sub=None):
         b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        l = Gtk.Label(label=label); l.set_xalign(0)
+        l = Gtk.Label(label=L.tr(label)); l.set_xalign(0)
         b.pack_start(l, True, True, 0)
         sw = Gtk.Switch(); sw.set_active(bool(active))
         sw.connect("notify::active", lambda w, p: cb(w.get_active()))
@@ -271,25 +309,25 @@ class Win(Gtk.Window):
         return b
 
     def btn(self, label, cb):
-        b = Gtk.Button(label=label)
+        b = Gtk.Button(label=L.tr(label))
         b.connect("clicked", lambda *a: cb())
         return b
 
     def toast(self, msg):
         n = Gtk.InfoBar(); n.set_message_type(Gtk.MessageType.INFO)
-        n.get_content_area().add(Gtk.Label(label=msg))
+        n.get_content_area().add(Gtk.Label(label=L.tr(msg)))
         w = self.pages.get(self.cur) or self.scroll.get_child()
         if w:
             w.pack_start(n, False, False, 0); n.show_all()
             GLib.timeout_add_seconds(3, lambda: (n.destroy(), False)[1])
 
     def show_text(self, title, text):
-        d = Gtk.Dialog(title=title, transient_for=self, modal=True)
-        d.add_buttons("关闭", Gtk.ResponseType.CLOSE)
+        d = Gtk.Dialog(title=L.tr(title), transient_for=self, modal=True)
+        d.add_buttons(L.tr("关闭"), Gtk.ResponseType.CLOSE)
         d.set_default_size(720, 480)
         sw = Gtk.ScrolledWindow(); sw.set_vexpand(True); sw.set_hexpand(True)
         tv = Gtk.TextView(); tv.set_editable(False); tv.set_monospace(True)
-        tv.get_buffer().set_text(text or "暂无记录")
+        tv.get_buffer().set_text(text or L.tr("暂无记录"))
         sw.add(tv); d.get_content_area().pack_start(sw, True, True, 0)
         d.show_all(); d.run(); d.destroy()
 
@@ -315,7 +353,7 @@ class Win(Gtk.Window):
         c2.pack_start(self.list_wl, False, False, 0)
         row = Gtk.Box(spacing=8)
         self.ent_pw = Gtk.Entry(); self.ent_pw.set_visibility(False)
-        self.ent_pw.set_placeholder_text("密码（开放网络可留空）")
+        self.ent_pw.set_placeholder_text(L.tr("密码（开放网络可留空）"))
         row.pack_start(self.ent_pw, True, True, 0)
         row.pack_start(self.btn("重新扫描", lambda: self.scan_wifi()), False, False, 0)
         c2.pack_start(row, False, False, 0)
@@ -334,10 +372,10 @@ class Win(Gtk.Window):
             self.list_wl.remove(ch)
         devs = sh("nmcli -t -f DEVICE,TYPE device 2>/dev/null")
         if ":wifi:" not in devs:
-            self.lbl_wl.set_text("未检测到无线网卡（当前直连网络为有线 / 虚拟网卡）。")
+            self.lbl_wl.set_text(L.tr("未检测到无线网卡（当前直连网络为有线 / 虚拟网卡）。"))
             self.list_wl.show_all()
             return False
-        self.lbl_wl.set_text("无线网卡：" + [l.split(":")[0] for l in devs.splitlines()
+        self.lbl_wl.set_text(L.tr("无线网卡：") + [l.split(":")[0] for l in devs.splitlines()
                                             if ":wifi:" in l][0])
         seen = set()
         for ln in sh("nmcli -t -f SSID,SIGNAL,SECURITY device wifi list 2>/dev/null", 20).splitlines():
@@ -346,7 +384,7 @@ class Win(Gtk.Window):
                 continue
             seen.add(p[0])
             h = Gtk.Box(spacing=8)
-            h.pack_start(Gtk.Label(label="%s  %s%%  %s" % (p[0], p[1], p[2] or "开放")),
+            h.pack_start(Gtk.Label(label=L.tr("%s  %s%%  %s") % (p[0], p[1], L.tr(p[2]) if p[2] else L.tr("开放"))),
                          True, True, 0)
             h.pack_end(self.btn("连接", lambda s=p[0]: self.join(s)), False, False, 0)
             self.list_wl.pack_start(h, False, False, 0)
@@ -363,7 +401,7 @@ class Win(Gtk.Window):
             out = ((r.stdout or "") + (r.stderr or "")).strip()
         except Exception as e:
             out = "ERR %s" % e
-        self.toast(("连接成功：" if "successfully" in out else "结果：") + out[:80])
+        self.toast((L.tr("连接成功：") if "successfully" in out else L.tr("结果：")) + out[:80])
 
     def page_bt(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -374,9 +412,9 @@ class Win(Gtk.Window):
         present = "Controller" in show
         self.lbl_bt = self.info("")
         if not present:
-            self.lbl_bt.set_text("未检测到蓝牙适配器。" +
-                                 ("虚拟机需要直通 USB 蓝牙适配器。" if self.hw.get("type") == "vm"
-                                  else "请确认硬件是否带蓝牙。"))
+            self.lbl_bt.set_text(L.tr("未检测到蓝牙适配器。") +
+                                 (L.tr("虚拟机需要直通 USB 蓝牙适配器。") if self.hw.get("type") == "vm"
+                                  else L.tr("请确认硬件是否带蓝牙。")))
             c.pack_start(self.lbl_bt, False, False, 0)
         else:
             powered = "Powered: yes" in show
@@ -386,8 +424,8 @@ class Win(Gtk.Window):
             c.pack_start(self.btn("扫描附近设备", self.scan_bt), False, False, 0)
             self.list_bt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             c.pack_start(self.list_bt, False, False, 0)
-            c.pack_start(self.info("已配对设备：\n" +
-                                   (sh("bluetoothctl devices Paired | head -8") or "（无）")),
+            c.pack_start(self.info(L.tr("已配对设备：\n") +
+                                   (sh("bluetoothctl devices Paired | head -8") or L.tr("（无）"))),
                          False, False, 0)
         box.pack_start(c, False, False, 0)
 
@@ -400,7 +438,7 @@ class Win(Gtk.Window):
             sh("bluetoothctl power on", 10)
         else:
             sh("bluetoothctl power off", 10)
-        self.toast("蓝牙已%s" % ("开启" if on else "关闭"))
+        self.toast(L.tr("蓝牙已%s") % (L.tr("已开启") if on else L.tr("已关闭")))
 
     def scan_bt(self):
         if not hasattr(self, "list_bt"):
@@ -438,8 +476,8 @@ class Win(Gtk.Window):
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("代理")
-        c3.pack_start(self.info("当前环境变量：HTTP_PROXY=%s" %
-                                (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or "未设置")),
+        c3.pack_start(self.info(L.tr("当前环境变量：HTTP_PROXY=%s") %
+                                (os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy") or L.tr("未设置"))),
                       False, False, 0)
         c3.pack_start(self.info("如需代理，可在「AI 助手」里给接口单独配置请求头，"
                                 "或在 ~/.xprofile 里写 export HTTPS_PROXY=…"), False, False, 0)
@@ -451,23 +489,23 @@ class Win(Gtk.Window):
         if not hasattr(self, "lbl_ext"):
             return False
         L_ = []
-        L_.append(sh("lsusb 2>/dev/null") or "USB：未发现设备")
+        L_.append(sh("lsusb 2>/dev/null") or L.tr("USB：未发现设备"))
         L_.append("")
-        L_.append("== 移动存储 / 外接盘 ==")
+        L_.append(L.tr("== 移动存储 / 外接盘 =="))
         L_.append(sh("lsblk -o NAME,SIZE,TYPE,MOUNTPOINT,LABEL -e7 2>/dev/null | grep -E 'disk|part' | "
-                     "awk '$3==\"part\"||$3==\"disk\"'") or "未检测到")
+                     "awk '$3==\"part\"||$3==\"disk\"'") or L.tr("未检测到"))
         L_.append("")
-        L_.append("== 打印机 ==")
-        L_.append(sh("lpstat -p -d 2>/dev/null | head -6") or "未添加打印机")
+        L_.append(L.tr("== 打印机 =="))
+        L_.append(sh("lpstat -p -d 2>/dev/null | head -6") or L.tr("未添加打印机"))
         L_.append("")
-        L_.append("== 摄像头 / 采集 ==")
-        L_.append(sh("ls /dev/video* 2>/dev/null | tr '\n' ' '") or "未检测到")
+        L_.append(L.tr("== 摄像头 / 采集 =="))
+        L_.append(sh("ls /dev/video* 2>/dev/null | tr '\n' ' '") or L.tr("未检测到"))
         L_.append("")
-        L_.append("== 蓝牙 ==")
-        L_.append(sh("bluetoothctl devices 2>/dev/null | head -8") or "无已配对设备")
+        L_.append(L.tr("== 蓝牙 =="))
+        L_.append(sh("bluetoothctl devices 2>/dev/null | head -8") or L.tr("无已配对设备"))
         L_.append("")
-        L_.append("== 串口 / 其他 ==")
-        L_.append(sh("ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | tr '\n' ' '") or "无")
+        L_.append(L.tr("== 串口 / 其他 =="))
+        L_.append(sh("ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | tr '\n' ' '") or L.tr("无"))
         self.lbl_ext.set_text("\n".join(L_))
         return False
 
@@ -475,13 +513,13 @@ class Win(Gtk.Window):
         ip = sh("ip -4 -o addr show scope global 2>/dev/null")
         gw = sh("ip route | awk '/default/{print $3; exit}'")
         dns = sh("grep -v '^#' /etc/resolv.conf 2>/dev/null | grep nameserver | head -2")
-        txt = [ln.replace("  ", " ") for ln in ip.splitlines()] or ["没有 IPv4 地址"]
-        self.lbl_net.set_text("\n".join(txt) + "\n网关：" + (gw or "-") + "\n" + dns)
+        txt = [ln.replace("  ", " ") for ln in ip.splitlines()] or [L.tr("没有 IPv4 地址")]
+        self.lbl_net.set_text("\n".join(txt) + L.tr("\n网关：") + (gw or "-") + "\n" + dns)
         return False
 
     def set_host(self):
         out = root("set-hostname", self.ent_host.get_text().strip())
-        self.toast("主机名：" + out.strip()[:60])
+        self.toast(L.tr("主机名：") + out.strip()[:60])
 
     def page_link(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -493,7 +531,7 @@ class Win(Gtk.Window):
         if has:
             c.pack_start(self.info("已安装。手机端装同名 App，同一 Wi-Fi 下即可发现本机。"),
                          False, False, 0)
-            c.pack_start(self.info(sh("kdeconnect-cli -l --id-only 2>/dev/null | wc -l") + " 台设备已配对"),
+            c.pack_start(self.info(sh("kdeconnect-cli -l --id-only 2>/dev/null | wc -l") + L.tr(" 台设备已配对")),
                          False, False, 0)
             c.pack_start(self.btn("打开 KDE Connect 设置",
                                   lambda: L.spawn("kdeconnect-settings")), False, False, 0)
@@ -534,7 +572,7 @@ class Win(Gtk.Window):
         self.toast("正在安装 KDE Connect，请稍候…")
         def work():
             out = root("apt-install", "kdeconnect", timeout=600)
-            GLib.idle_add(self.toast, "安装结束：" + out.strip().splitlines()[-1][:80])
+            GLib.idle_add(self.toast, L.tr("安装结束：") + out.strip().splitlines()[-1][:80])
         threading.Thread(target=work, daemon=True).start()
 
     def share_pid(self):
@@ -563,10 +601,10 @@ class Win(Gtk.Window):
             with open(os.path.join(L.CFG_DIR, "share.pid"), "w", encoding="utf-8") as f:
                 f.write(str(p.pid))
             os.chmod(os.path.join(L.CFG_DIR, "share.pid"), 0o600)
-            self.lbl_share.set_text("已开启：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
+            self.lbl_share.set_text(L.tr("已开启：http://%s:8899/  （目录 ~/共享）") % (ip or L.tr("本机IP")))
             self.toast("文件共享已开启；局域网内知道地址的人可读取共享目录")
         except Exception as e:
-            self.toast("共享启动失败：%s" % e)
+            self.toast(L.tr("共享启动失败：%s") % e)
 
     def stop_share(self):
         pid = self.share_pid()
@@ -579,15 +617,15 @@ class Win(Gtk.Window):
             os.remove(os.path.join(L.CFG_DIR, "share.pid"))
         except FileNotFoundError:
             pass
-        self.lbl_share.set_text("未开启")
+        self.lbl_share.set_text(L.tr("未开启"))
 
     def upd_share(self):
         if hasattr(self, "lbl_share"):
             if self.share_pid():
                 ip = sh("ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | head -1")
-                self.lbl_share.set_text("运行中：http://%s:8899/  （目录 ~/共享）" % (ip or "本机IP"))
+                self.lbl_share.set_text(L.tr("运行中：http://%s:8899/  （目录 ~/共享）") % (ip or L.tr("本机IP")))
             else:
-                self.lbl_share.set_text("未开启")
+                self.lbl_share.set_text(L.tr("未开启"))
         return True
 
     # ================= 个性化 =================
@@ -661,7 +699,7 @@ class Win(Gtk.Window):
                                text=True, timeout=20)
             self.toast(("✓ " if r.returncode == 0 else "✗ ") + (r.stdout or r.stderr).strip()[:160])
         except Exception as e:
-            self.toast("壁纸应用失败：%s" % e)
+            self.toast(L.tr("壁纸应用失败：%s") % e)
 
     def apply_theme(self):
         th = self.th_combo.get_active_text()
@@ -698,9 +736,9 @@ class Win(Gtk.Window):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"hide": sorted(hide)}, f, ensure_ascii=False, indent=1)
             os.replace(tmp, self.DESK)
-            self.toast(("✓ 已显示 " if on else "✓ 已隐藏 ") + key)
+            self.toast((L.tr("✓ 已显示 ") if on else L.tr("✓ 已隐藏 ")) + L.tr(key))
         except Exception as e:
-            self.toast("✗ 桌面图标设置写入失败：%s" % e)
+            self.toast(L.tr("✗ 桌面图标设置写入失败：%s") % e)
 
     def page_display(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -730,7 +768,7 @@ class Win(Gtk.Window):
             self.res_combo.set_active(sorted_modes.index(cur))
         elif sorted_modes:
             self.res_combo.set_active(len(sorted_modes) - 1)
-        c.pack_start(self.kv("分辨率（%s）" % (self.out_name or "-"), self.res_combo), False, False, 0)
+        c.pack_start(self.kv(L.tr("分辨率（%s）") % (self.out_name or "-"), self.res_combo), False, False, 0)
 
         # 刷新率：按 xrandr 解析「每个模式各自支持的刷新率」，切分辨率时联动重建，
         # 避免把 A 模式的刷新率用到 B 模式上（xrandr 会直接报错）
@@ -795,7 +833,7 @@ class Win(Gtk.Window):
         g.pack_start(self.kv("垂直同步（减少撕裂，低端显卡可关）", self.vsync_sw), False, False, 0)
 
         gl = sh("glxinfo -B 2>/dev/null | grep -i 'OpenGL renderer'").strip()
-        g.pack_start(self.info("当前渲染器：%s" % (gl.split(":", 1)[1].strip() if ":" in gl else "未知（未装 glxinfo）")),
+        g.pack_start(self.info(L.tr("当前渲染器：%s") % (gl.split(":", 1)[1].strip() if ":" in gl else L.tr("未知（未装 glxinfo）"))),
                      False, False, 0)
         g.pack_start(self.info("合成器状态：%s · Xorg 驱动：%s"
                                % ("已开启" if self.comp_sw.get_active() else "已关闭",
@@ -811,7 +849,7 @@ class Win(Gtk.Window):
         ok = xfset("xfwm4", "/general/use_compositing", str(on).lower(), "bool")
         if ok:
             sh("xfwm4 --replace >/dev/null 2>&1 &")
-        self.toast("窗口合成已%s" % ("开启" if on else "关闭") if ok else "合成设置写入失败")
+        self.toast(L.tr("窗口合成已%s") % (L.tr("已开启") if on else L.tr("已关闭")) if ok else "合成设置写入失败")
 
     def toggle_vsync(self, sw, *_a):
         on = sw.get_active()
@@ -819,7 +857,7 @@ class Win(Gtk.Window):
         ok = xfset("xfwm4", "/general/vsync", "glx" if on else "no", "string")
         if ok:
             sh("xfwm4 --replace >/dev/null 2>&1 &")
-        self.toast("垂直同步已%s" % ("开启" if on else "关闭") if ok else "垂直同步写入失败")
+        self.toast(L.tr("垂直同步已%s") % (L.tr("已开启") if on else L.tr("已关闭")) if ok else "垂直同步写入失败")
 
     def rebuild_rates(self, *_a):
         """分辨率变更后重建刷新率候选项，并默认选当前/最高那档。"""
@@ -850,7 +888,7 @@ class Win(Gtk.Window):
         mode = self.res_combo.get_active_text()
         rate = (self.rate_combo.get_active_text() or "").replace(" Hz", "").strip()
         if rate and mode and self.mode_rates.get(mode) and rate not in self.mode_rates[mode]:
-            self.toast("该分辨率不支持 %s Hz，已改用支持的最高刷新率" % rate)
+            self.toast(L.tr("该分辨率不支持 %s Hz，已改用支持的最高刷新率") % rate)
             rate = self.mode_rates[mode][0]
         ok = True
         if self.out_name and mode:
@@ -911,7 +949,7 @@ class Win(Gtk.Window):
         if self.sources:
             self.src_combo.set_active(0)
         else:
-            self.src_combo.append_text("未检测到输入设备")
+            self.src_combo.append_text(L.tr("未检测到输入设备"))
         c2.pack_start(self.kv("输入设备", self.src_combo), False, False, 0)
         self.micvol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 120, 5)
         self.micvol.set_value(80)
@@ -921,9 +959,9 @@ class Win(Gtk.Window):
         row2.pack_start(self.btn("静音 / 取消静音", self.toggle_mic_mute), False, False, 0)
         row2.pack_start(self.btn("录音 3 秒测试", self.test_mic), False, False, 0)
         c2.pack_start(row2, False, False, 0)
-        c2.pack_start(self.info("检测到的采集设备："
+        c2.pack_start(self.info(L.tr("检测到的采集设备：")
                                 + (sh("arecord -l 2>/dev/null | grep -c '^card'") or "0")
-                                + " 个声卡输入 · 录到的文件保存在 ~/录音 下，可直接播放确认。"),
+                                + L.tr(" 个声卡输入 · 录到的文件保存在 ~/录音 下，可直接播放确认。")),
                      False, False, 0)
         c2.pack_start(self.info("笔记本内置麦、USB 麦克风、带麦耳机、采集卡插上后刷新本页即可看到。"),
                      False, False, 0)
@@ -933,7 +971,7 @@ class Win(Gtk.Window):
     def apply_mic_vol(self):
         s = self.src_combo.get_active_text() or "@DEFAULT_SOURCE@"
         run(["pactl", "set-source-volume", s, "%d%%" % int(self.micvol.get_value())])
-        self.toast("麦克风音量 %d%%" % int(self.micvol.get_value()))
+        self.toast(L.tr("麦克风音量 %d%%") % int(self.micvol.get_value()))
 
     def toggle_mic_mute(self):
         s = self.src_combo.get_active_text() or "@DEFAULT_SOURCE@"
@@ -962,7 +1000,7 @@ class Win(Gtk.Window):
             except Exception:
                 pass
         if os.path.exists(p) and os.path.getsize(p) > 1000:
-            self.toast("已录音：%s" % p)
+            self.toast(L.tr("已录音：%s") % p)
             subprocess.Popen(["paplay", p], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         else:
@@ -971,7 +1009,7 @@ class Win(Gtk.Window):
     def apply_vol(self):
         s = self.sink_combo.get_active_text() or "@DEFAULT_SINK@"
         run(["pactl", "set-sink-volume", s, "%d%%" % int(self.vol.get_value())])
-        self.toast("音量 %d%%" % int(self.vol.get_value()))
+        self.toast(L.tr("音量 %d%%") % int(self.vol.get_value()))
 
     def toggle_mute(self):
         s = self.sink_combo.get_active_text() or "@DEFAULT_SINK@"
@@ -992,7 +1030,7 @@ class Win(Gtk.Window):
                                  "打开后所有通知静默进历史，不弹横幅。"), False, False, 0)
         c.pack_start(self.btn("发一条测试通知", self.test_notify), False, False, 0)
         c.pack_start(self.btn("打开通知历史", self.open_notify_log), False, False, 0)
-        c.pack_start(self.info("通知服务：%s" % (sh("pgrep -x xfce4-notifyd") and "运行中" or "未运行")),
+        c.pack_start(self.info(L.tr("通知服务：%s") % (L.tr("运行中") if sh("pgrep -x xfce4-notifyd") else L.tr("未运行"))),
                      False, False, 0)
         box.pack_start(c, False, False, 0)
 
@@ -1014,7 +1052,7 @@ class Win(Gtk.Window):
             self.toast("免打扰设置写入失败")
 
     def test_notify(self):
-        sh("notify-send -i avery 'Avery 通知' '这是一条测试通知：收到说明通知服务正常。'")
+        sh("notify-send -i avery '%s' '%s'" % (L.tr("Avery 通知"), L.tr("这是一条测试通知：收到说明通知服务正常。")))
 
     def open_notify_log(self):
         p = os.path.expanduser("~/.cache/xfce4-notifyd/notify.log")
@@ -1046,29 +1084,68 @@ class Win(Gtk.Window):
         self._restart_dock()
         self.toast("任务栏已重启")
 
+    # ================= 语言（7.3.5 新增，与首次开机语言选择同一套配置） =================
+    def page_lang(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.pack_start(self.head("语言",
+                                 "选择界面与系统区域语言。切换后新打开的窗口立即生效；"
+                                 "胶囊与已打开的程序在重新登录后完全生效。"), False, False, 0)
+        c = self.card("系统语言")
+        box.pack_start(c, False, False, 0)
+        cur = L.ui_lang()
+        self._lang_pick = cur
+        group = None
+        for code, label, sub in (
+                ("zh", "中文（简体）", "简体中文界面，系统区域 zh_CN.UTF-8"),
+                ("en", "English", "English interface, locale en_US.UTF-8")):
+            rb = Gtk.RadioButton.new_with_label_from_widget(group, label)
+            if group is None:
+                group = rb
+            rb.set_active(code == cur)
+            rb.connect("toggled", lambda w, c=code: setattr(self, "_lang_pick", c)
+                       if w.get_active() else None)
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            row.pack_start(rb, False, False, 0)
+            row.pack_start(self.info(sub), False, False, 0)
+            c.pack_start(row, False, False, 0)
+        c.pack_start(self.info(L.tr("当前语言：%s") % ("中文（简体）" if cur == "zh" else "English")),
+                     False, False, 0)
+
+        def apply_lang():
+            code = getattr(self, "_lang_pick", cur)
+            if code == L.ui_lang():
+                return
+            L.set_ui_lang(code)
+            L.apply_locale(code)
+            name = "中文（简体）" if code == "zh" else "English"
+            GLib.idle_add(self.refresh_lang)
+            GLib.idle_add(lambda: (self.toast(L.tr("已切换到%s，重新登录后完全生效") % name), False)[1])
+        c.pack_start(self.btn("切换语言", apply_lang), False, False, 0)
+        return box
+
     # ================= 系统 =================
     def page_system(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         tname = {"vm": "虚拟机", "laptop": "笔记本", "desktop": "台式机"}.get(
             self.hw.get("type"), "未知")
-        box.pack_start(self.head("系统", "本机检测结果：%s · %s %s" % (
-            tname, self.hw.get("bios", {}).get("vendor", ""),
+        box.pack_start(self.head("系统", L.tr("本机检测结果：%s · %s %s") % (
+            L.tr(tname), self.hw.get("bios", {}).get("vendor", ""),
             self.hw.get("bios", {}).get("product", ""))), False, False, 0)
 
         c = self.card("设备规格")
         c.pack_start(self.kv("机型", tname), False, False, 0)
         c.pack_start(self.kv("处理器", self.hw.get("cpu", {}).get("model", "?")), False, False, 0)
-        c.pack_start(self.kv("线程 / 内存", "%s 线程 · %s MB（可用 %s MB）" % (
+        c.pack_start(self.kv("线程 / 内存", L.tr("%s 线程 · %s MB（可用 %s MB）") % (
             self.hw.get("cpu", {}).get("threads", "?"),
             self.hw.get("mem", {}).get("total_mb", 0),
             self.hw.get("mem", {}).get("available_mb", 0))), False, False, 0)
         c.pack_start(self.kv("显卡", " / ".join(self.hw.get("gpu", {}).get("adapters", []))),
                      False, False, 0)
-        c.pack_start(self.kv("电池", "有（%s）" % "、".join(
+        c.pack_start(self.kv("电池", L.tr("有（%s）") % "、".join(
             "%s %s%%" % (b["name"], b["capacity"]) for b in self.hw.get("battery", []))
             if self.has_bat else "无（台式机 / 虚拟机，插电运行）"), False, False, 0)
         c.pack_start(self.kv("触控板", "有" if self.has_tp else "无"), False, False, 0)
-        c.pack_start(self.kv("系统版本", "%s · 内核 %s · %s" % (
+        c.pack_start(self.kv("系统版本", L.tr("%s · 内核 %s · %s") % (
             self.hw.get("os", ""), self.hw.get("kernel", ""), self.hw.get("arch", ""))),
                      False, False, 0)
         row = Gtk.Box(spacing=8)
@@ -1096,7 +1173,7 @@ class Win(Gtk.Window):
 
         c3 = self.card("系统信息")
         c3.pack_start(self.kv("软件包", root("snapshot-info").replace("\n", " · ")), False, False, 0)
-        c3.pack_start(self.kv("会话", "%s · %s" % (self.hw.get("session", "x11"),
+        c3.pack_start(self.kv("会话", L.tr("%s · %s") % (self.hw.get("session", "x11"),
                                                   sh("echo $XDG_CURRENT_DESKTOP"))), False, False, 0)
         c3.pack_start(self.info("开源许可：桌面环境与系统组件使用开源软件（GPL 等自由软件许可）；"
                                 "Avery 自有组件（胶囊任务栏、本地工具箱、设置中心、AI 助手、"
@@ -1109,9 +1186,9 @@ class Win(Gtk.Window):
     def tick_time(self):
         if not hasattr(self, "lbl_time"):
             return False
-        self.lbl_time.set_text(time.strftime("现在：%Y年%m月%d日 %H:%M:%S（%A）") +
+        self.lbl_time.set_text(time.strftime(L.tr("现在：%Y年%m月%d日 %H:%M:%S（%A）")) +
                                "\n" + (sh("timedatectl show -p NTPSynchronized --value") and
-                                       "已同步：%s" % sh("timedatectl show -p NTPSynchronized --value")))
+                                       L.tr("已同步：%s") % sh("timedatectl show -p NTPSynchronized --value")))
         return True
 
     def copy_sysinfo(self):
@@ -1122,25 +1199,25 @@ class Win(Gtk.Window):
 
     def redetect(self):
         self.hw = load_hw()
-        self.toast("已重新检测：%s" % {"vm": "虚拟机", "laptop": "笔记本",
-                                       "desktop": "台式机"}.get(self.hw.get("type"), "未知"))
+        self.toast(L.tr("已重新检测：%s") % L.tr({"vm": "虚拟机", "laptop": "笔记本",
+                                       "desktop": "台式机"}.get(self.hw.get("type"), "未知")))
 
     def set_ntp(self, on):
         out = root("set-ntp", "true" if on else "false")
-        self.toast("NTP：" + out.strip()[:20])
+        self.toast(L.tr("NTP：") + out.strip()[:20])
 
     def set_tz(self):
         tz = self.tz_combo.get_child().get_text().strip()
         out = root("set-timezone", tz)
-        self.toast("时区：" + out.strip()[:40])
+        self.toast(L.tr("时区：") + out.strip()[:40])
 
     # ---------------- 应用 ----------------
     def page_apps(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.pack_start(self.head("应用", "已安装的图形程序；可打开或卸载（卸载走系统包管理器）"),
+        box.pack_start(self.head(nav_tr("应用"), "已安装的图形程序；可打开或卸载（卸载走系统包管理器）"),
                        False, False, 0)
         c = self.card("已安装")
-        self.ent_filter = Gtk.Entry(); self.ent_filter.set_placeholder_text("搜索应用…")
+        self.ent_filter = Gtk.Entry(); self.ent_filter.set_placeholder_text(L.tr("搜索应用…"))
         self.ent_filter.connect("changed", lambda *a: self.fill_apps())
         c.pack_start(self.ent_filter, False, False, 0)
         self.app_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -1203,21 +1280,21 @@ class Win(Gtk.Window):
         except Exception:
             pkg = ""
         if not pkg or "/" in pkg:
-            self.toast("找不到「%s」对应的软件包，请用软件中心卸载" % app["name"])
+            self.toast(L.tr("找不到「%s」对应的软件包，请用软件中心卸载") % app["name"])
             return
         dlg = Gtk.MessageDialog(transient_for=self, modal=True,
                                 message_type=Gtk.MessageType.QUESTION,
                                 buttons=Gtk.ButtonsType.OK_CANCEL,
-                                text="卸载 %s？" % app["name"])
-        dlg.format_secondary_text("将卸载 %s。系统会先模拟依赖，可能移除桌面核心组件时拒绝。" % pkg)
+                                text=L.tr("卸载 %s？") % app["name"])
+        dlg.format_secondary_text(L.tr("将卸载 %s。系统会先模拟依赖，可能移除桌面核心组件时拒绝。") % pkg)
         if dlg.run() == Gtk.ResponseType.OK:
             try:
                 r = subprocess.run(ROOT + ["apt-remove", pkg], capture_output=True,
                                    text=True, timeout=1800)
                 out = (r.stdout + r.stderr).strip()
-                self.toast(("卸载完成：" if r.returncode == 0 else "卸载被拒绝或失败：") + out[-150:])
+                self.toast((L.tr("卸载完成：") if r.returncode == 0 else L.tr("卸载被拒绝或失败：")) + out[-150:])
             except Exception as e:
-                self.toast("卸载失败：%s" % e)
+                self.toast(L.tr("卸载失败：%s") % e)
             self.apps_data = self.scan_apps(); self.fill_apps()
         dlg.destroy()
 
@@ -1325,8 +1402,8 @@ class Win(Gtk.Window):
         def work():
             today = sh("avery-screentime --today")
             week = sh("avery-screentime --week")
-            GLib.idle_add(self.lbl_health.set_text, today or "0 分钟")
-            GLib.idle_add(self.lbl_week.set_text, week or "还没有数据")
+            GLib.idle_add(self.lbl_health.set_text, today or L.tr("0 分钟"))
+            GLib.idle_add(self.lbl_week.set_text, week or L.tr("还没有数据"))
         threading.Thread(target=work, daemon=True).start()
         return False
 
@@ -1369,7 +1446,7 @@ class Win(Gtk.Window):
         c3 = self.card("屏幕阅读 / 屏幕键盘")
         has_orca = bool(sh("command -v orca"))
         has_kb = bool(sh("command -v onboard") or sh("command -v florence"))
-        c3.pack_start(self.info("屏幕阅读器（Orca）：%s" % ("已安装，点下面启动" if has_orca else "未安装")),
+        c3.pack_start(self.info(L.tr("屏幕阅读器（Orca）：%s") % (L.tr("已安装，点下面启动") if has_orca else L.tr("未安装"))),
                       False, False, 0)
         row = Gtk.Box(spacing=8)
         if has_orca:
@@ -1387,15 +1464,15 @@ class Win(Gtk.Window):
         return box
 
     def install_pkg(self, pkg):
-        self.toast("正在安装 %s…" % pkg)
+        self.toast(L.tr("正在安装 %s…") % pkg)
         def work():
             try:
                 r = subprocess.run(ROOT + ["apt-install", pkg], capture_output=True,
                                    text=True, timeout=900)
                 out = (r.stdout + r.stderr).strip()
-                msg = ("%s 安装完成" % pkg) if r.returncode == 0 else ("%s 安装失败：%s" % (pkg, out[-90:]))
+                msg = (L.tr("%s 安装完成") % pkg) if r.returncode == 0 else (L.tr("%s 安装失败：%s") % (pkg, out[-90:]))
             except Exception as e:
-                msg = "%s 安装失败：%s" % (pkg, e)
+                msg = L.tr("%s 安装失败：%s") % (pkg, e)
             GLib.idle_add(self.toast, msg)
         threading.Thread(target=work, daemon=True).start()
 
@@ -1404,18 +1481,18 @@ class Win(Gtk.Window):
         size = 10.0 * pct / 100.0
         ok1 = xfset("xsettings", "/Gtk/FontName", "Noto Sans CJK SC %.1f" % size)
         ok2 = xfset("xsettings", "/Xft/DPI", int(96 * pct / 100), "int")
-        self.toast("字体已调整到 %d%%" % pct if ok1 and ok2 else "字体设置写入失败")
+        self.toast(L.tr("字体已调整到 %d%%") % pct if ok1 and ok2 else "字体设置写入失败")
 
     def toggle_contrast(self, on):
         th = "Greybird-dark" if on else "Greybird"
         ok1 = xfset("xsettings", "/Net/ThemeName", th)
         ok2 = xfset("xfwm4", "/general/theme", th)
-        self.toast("主题：" + th if ok1 and ok2 else "主题写入失败")
+        self.toast(L.tr("主题：") + th if ok1 and ok2 else "主题写入失败")
 
     def apply_cursor(self):
         px = int(self.cursor.get_value())
         if xfset("xsettings", "/Gtk/CursorThemeSize", px, "int"):
-            self.toast("指针大小 %d" % px)
+            self.toast(L.tr("指针大小 %d") % px)
         else:
             self.toast("指针大小写入失败")
 
@@ -1426,7 +1503,7 @@ class Win(Gtk.Window):
         c = self.card("分区")
         for d in self.hw.get("disks", []):
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            row.pack_start(self.kv(d["mount"], "%s / %s 已用（%s）" % (d["used"], d["size"], d["pct"])),
+            row.pack_start(self.kv(d["mount"], L.tr("%s / %s 已用（%s）") % (d["used"], d["size"], d["pct"])),
                            False, False, 0)
             bar = Gtk.ProgressBar()
             try:
@@ -1467,14 +1544,14 @@ class Win(Gtk.Window):
             freed = max(0, (int(after) - int(before)) // 1024)
         except Exception:
             freed = 0
-        self.lbl_clean.set_text(("释放约 %d MB。" % freed if ok else "清理未完成。") + out[-120:])
-        self.toast("清理完成，释放约 %d MB" % freed if ok else "清理失败：" + out[:80])
+        self.lbl_clean.set_text((L.tr("释放约 %d MB。") % freed if ok else L.tr("清理未完成。")) + out[-120:])
+        self.toast(L.tr("清理完成，释放约 %d MB") % freed if ok else L.tr("清理失败：") + out[:80])
 
     def empty_trash(self):
         d = Gtk.MessageDialog(transient_for=self, modal=True,
                               message_type=Gtk.MessageType.WARNING,
-                              buttons=Gtk.ButtonsType.OK_CANCEL, text="清空回收站？")
-        d.format_secondary_text("此操作不可撤销。")
+                              buttons=Gtk.ButtonsType.OK_CANCEL, text=L.tr("清空回收站？"))
+        d.format_secondary_text(L.tr("此操作不可撤销。"))
         confirmed = d.run() == Gtk.ResponseType.OK
         d.destroy()
         if not confirmed:
@@ -1493,11 +1570,11 @@ class Win(Gtk.Window):
         self.toast("回收站已清空" if ok else "部分文件未能删除，请检查占用")
 
     def scan_du(self):
-        self.lbl_du.set_text("扫描中…")
+        self.lbl_du.set_text(L.tr("扫描中…"))
         def work():
             out = sh("du -h -d1 %s 2>/dev/null | sort -hr | head -11"
                      % shlex.quote(os.path.expanduser("~")), 120)
-            GLib.idle_add(self.lbl_du.set_text, out or "没有读到")
+            GLib.idle_add(self.lbl_du.set_text, out or L.tr("没有读到"))
         threading.Thread(target=work, daemon=True).start()
 
     # ---------------- 电源和电池 ----------------
@@ -1508,14 +1585,14 @@ class Win(Gtk.Window):
                        False, False, 0)
         if self.has_bat:
             for b in self.hw.get("battery", []):
-                c = self.card("电池 %s" % b["name"])
+                c = self.card(L.tr("电池 %s") % b["name"])
                 lbl = Gtk.Label(); lbl.set_xalign(0); lbl.get_style_context().add_class("big")
                 lbl.set_text("%s%%" % b["capacity"])
                 c.pack_start(lbl, False, False, 0)
                 bar = Gtk.ProgressBar()
                 bar.set_fraction((b["capacity"] or 0) / 100.0)
                 c.pack_start(bar, False, False, 0)
-                c.pack_start(self.info("状态：%s · 型号：%s" % (b["status"], b["model"] or "未知")),
+                c.pack_start(self.info(L.tr("状态：%s · 型号：%s") % (b["status"], b["model"] or L.tr("未知"))),
                              False, False, 0)
                 box.pack_start(c, False, False, 0)
             c2 = self.card("省电与合盖")
@@ -1524,9 +1601,8 @@ class Win(Gtk.Window):
             box.pack_start(c2, False, False, 0)
         else:
             c = self.card("没有检测到电池")
-            c.pack_start(self.info("本机是 %s，没有电池供电，所以电量、省电模式这类项目不存在——"
-                                   "这里不放灰色无效开关。" % (
-                                       "虚拟机" if self.hw.get("type") == "vm" else "台式机")),
+            c.pack_start(self.info(L.tr("本机是 %s，没有电池供电，所以电量、省电模式这类项目不存在——这里不放灰色无效开关。") % (
+                                       L.tr("虚拟机") if self.hw.get("type") == "vm" else L.tr("台式机"))),
                          False, False, 0)
             c.pack_start(self.kv("电源状态", "外接供电（AC）"), False, False, 0)
             box.pack_start(c, False, False, 0)
@@ -1544,7 +1620,7 @@ class Win(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.pack_start(self.head("触控板", "只在检测到触控板硬件时出现"), False, False, 0)
         c = self.card("设备")
-        c.pack_start(self.info("检测到：" + "、".join(self.hw.get("touchpad", {}).get("names", []))),
+        c.pack_start(self.info(L.tr("检测到：") + "、".join(self.hw.get("touchpad", {}).get("names", []))),
                      False, False, 0)
         c.pack_start(self.switch("轻点即点击", True, self.tp_tap), False, False, 0)
         c.pack_start(self.switch("双指滚动", True, lambda v: self.tp_prop("libinput Scroll Method Enabled",
@@ -1574,7 +1650,7 @@ class Win(Gtk.Window):
         i = self.tp_id()
         if i:
             run(["xinput", "set-prop", i, prop] + val.split())
-            self.toast("已设置 %s" % prop.split()[-1])
+            self.toast(L.tr("已设置 %s") % prop.split()[-1])
 
     # ---------------- 生物识别和密码 ----------------
     def page_bio(self):
@@ -1592,8 +1668,8 @@ class Win(Gtk.Window):
 
         c2 = self.card("登录密码")
         c2.pack_start(self.kv("当前用户", os.environ.get("USER", "avery")), False, False, 0)
-        self.pw1 = Gtk.Entry(); self.pw1.set_visibility(False); self.pw1.set_placeholder_text("新密码")
-        self.pw2 = Gtk.Entry(); self.pw2.set_visibility(False); self.pw2.set_placeholder_text("再输一次")
+        self.pw1 = Gtk.Entry(); self.pw1.set_visibility(False); self.pw1.set_placeholder_text(L.tr("新密码"))
+        self.pw2 = Gtk.Entry(); self.pw2.set_visibility(False); self.pw2.set_placeholder_text(L.tr("再输一次"))
         c2.pack_start(self.pw1, False, False, 0)
         c2.pack_start(self.pw2, False, False, 0)
         c2.pack_start(self.btn("修改密码", self.change_pw), False, False, 0)
@@ -1615,7 +1691,7 @@ class Win(Gtk.Window):
         try:
             r = subprocess.run(["avery-lockscreen"], capture_output=True, text=True, timeout=15)
         except Exception as e:
-            self.toast("锁屏失败：%s" % e)
+            self.toast(L.tr("锁屏失败：%s") % e)
             return
         if r.returncode == 0:
             self.toast("已锁定")
@@ -1643,7 +1719,7 @@ class Win(Gtk.Window):
             root("set-autologin", "off")
             self.toast("密码已修改；密码状态与自动登录已同步")
         else:
-            self.toast(out.strip()[:160] or "密码未修改")
+            self.toast(out.strip()[:160] or L.tr("密码未修改"))
 
     # ---------------- 隐私和安全 ----------------
     def page_privacy(self):
@@ -1653,20 +1729,20 @@ class Win(Gtk.Window):
         st = sh("sudo -n ufw status 2>/dev/null | head -3")
         on = ("active" in st) or ("激活" in st)
         c.pack_start(self.switch("启用防火墙（默认拒绝入站）", on, self.toggle_fw), False, False, 0)
-        c.pack_start(self.info("当前：%s" % (st.replace("\n", " · ") or "未启用")), False, False, 0)
+        c.pack_start(self.info(L.tr("当前：%s") % (st.replace("\n", " · ") or L.tr("未启用"))), False, False, 0)
         box.pack_start(c, False, False, 0)
 
         c2 = self.card("应用隔离")
         aa = sh("sudo -n aa-status 2>/dev/null | head -2").replace("\n", " ") or "未启用"
         c2.pack_start(self.kv("AppArmor", aa), False, False, 0)
         c2.pack_start(self.kv("安全更新", "unattended-upgrades " +
-                              ("已启用" if sh("systemctl is-enabled unattended-upgrades 2>/dev/null")
+                              L.tr("已启用" if sh("systemctl is-enabled unattended-upgrades 2>/dev/null")
                                else "未启用")), False, False, 0)
         box.pack_start(c2, False, False, 0)
 
         c3 = self.card("设备权限")
-        cam = "有" if self.hw.get("camera") else "无"
-        c3.pack_start(self.kv("摄像头", cam + ("（检测到 /dev/video*；是否可访问取决于程序权限）"
+        cam = L.tr("有") if self.hw.get("camera") else L.tr("无")
+        c3.pack_start(self.kv("摄像头", cam + (L.tr("（检测到 /dev/video*；是否可访问取决于程序权限）")
                                                if self.hw.get("camera") else "")), False, False, 0)
         c3.pack_start(self.kv("麦克风", "已接入 PulseAudio" if sh("pactl list short sources")
                               else "未检测到"), False, False, 0)
@@ -1679,7 +1755,7 @@ class Win(Gtk.Window):
                                  "它不是第三方应用强制沙箱；普通 Linux 软件仍由系统用户权限和 AppArmor 等机制约束。"),
                        False, False, 0)
         perms = sh("avery-permctl list 2>/dev/null")
-        c4p.pack_start(self.info(perms or "暂无应用申请过权限", mono=True), False, False, 0)
+        c4p.pack_start(self.info(perms or L.tr("暂无应用申请过权限"), mono=True), False, False, 0)
         rowp = Gtk.Box(spacing=8)
         rowp.pack_start(self.btn("打开权限中心", lambda: L.spawn("avery-permctl gui")), False, False, 0)
         rowp.pack_start(self.btn("重置全部授权", lambda: self.reset_perms()), False, False, 0)
@@ -1704,11 +1780,11 @@ class Win(Gtk.Window):
                 _j.dump({"apps": {}}, fh)
             self.toast("已重置全部应用授权，下次使用会重新询问")
         except Exception as e:
-            self.toast("重置失败：%s" % e)
+            self.toast(L.tr("重置失败：%s") % e)
 
     def toggle_fw(self, on):
         out = root("ufw-on" if on else "ufw-off", timeout=40)
-        self.toast("防火墙：" + ("已开启" if on else "已关闭") + " · " + out.strip()[:40])
+        self.toast(L.tr("防火墙：") + L.tr("已开启" if on else "已关闭") + " · " + out.strip()[:40])
 
     # ---------------- 用户 ----------------
     def page_user(self):
@@ -1720,12 +1796,12 @@ class Win(Gtk.Window):
         c.pack_start(self.kv("主目录", os.path.expanduser("~")), False, False, 0)
         c.pack_start(self.kv("用户组", sh("id -nG %s" % me)), False, False, 0)
         c.pack_start(self.kv("其他账户", sh("awk -F: '$3>=1000 && $3<65534 {print $1}' /etc/passwd")
-                             .replace("\n", "、") or "无"), False, False, 0)
+                             .replace("\n", L.tr("、")) or L.tr("无")), False, False, 0)
         box.pack_start(c, False, False, 0)
 
         c2 = self.card("头像")
         face = os.path.expanduser("~/.face")
-        c2.pack_start(self.info("当前头像：%s" % ("已设置" if os.path.exists(face) else "默认（A 字标）")),
+        c2.pack_start(self.info(L.tr("当前头像：%s") % (L.tr("已设置") if os.path.exists(face) else L.tr("默认（A 字标）"))),
                       False, False, 0)
         c2.pack_start(self.btn("从图片设置头像（选择文件）", self.pick_face), False, False, 0)
         box.pack_start(c2, False, False, 0)
@@ -1733,17 +1809,17 @@ class Win(Gtk.Window):
         c3 = self.card("登录")
         al = sh("grep -rh '^autologin-user=' /etc/lightdm/lightdm.conf "
                 "/etc/lightdm/lightdm.conf.d/ 2>/dev/null | tail -1")
-        c3.pack_start(self.switch("开机自动登录到 %s" % me, bool(al.strip()), self.set_autologin,
+        c3.pack_start(self.switch(L.tr("开机自动登录到 %s") % me, bool(al.strip()), self.set_autologin,
                                   "自动登录会跳过密码输入；共用电脑建议关闭。"), False, False, 0)
         c3.pack_start(self.btn("修改密码…", lambda: self.show_page("bio")), False, False, 0)
         box.pack_start(c3, False, False, 0)
         return box
 
     def pick_face(self):
-        dlg = Gtk.FileChooserDialog(title="选择头像图片", transient_for=self,
+        dlg = Gtk.FileChooserDialog(title=L.tr("选择头像图片"), transient_for=self,
                                     action=Gtk.FileChooserAction.OPEN)
-        dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "选择", Gtk.ResponseType.OK)
-        f = Gtk.FileFilter(); f.set_name("图片"); f.add_mime_type("image/*")
+        dlg.add_buttons(L.tr("取消"), Gtk.ResponseType.CANCEL, L.tr("选择"), Gtk.ResponseType.OK)
+        f = Gtk.FileFilter(); f.set_name(L.tr("图片")); f.add_mime_type("image/*")
         dlg.add_filter(f)
         if dlg.run() == Gtk.ResponseType.OK:
             src = dlg.get_filename()
@@ -1757,7 +1833,7 @@ class Win(Gtk.Window):
                                capture_output=True, timeout=20)
                 self.toast("头像已更新")
             except Exception as e:
-                self.toast("设置失败：%s" % e)
+                self.toast(L.tr("设置失败：%s") % e)
         dlg.destroy()
 
     def set_autologin(self, on):
@@ -1777,7 +1853,7 @@ class Win(Gtk.Window):
 
         self.e_base = Gtk.Entry(); self.e_base.set_text(cfg.get("base", ""))
         self.e_base.set_editable(True); self.e_base.set_can_focus(True)
-        self.e_base.set_placeholder_text("https://api.openai.com/v1 或 https://api.deepseek.com/v1")
+        self.e_base.set_placeholder_text(L.tr("https://api.openai.com/v1 或 https://api.deepseek.com/v1"))
         c.pack_start(self.kv("接口地址", self.e_base), False, False, 0)
 
         keyrow = Gtk.Box(spacing=6)
@@ -1785,16 +1861,16 @@ class Win(Gtk.Window):
         self.e_key.set_editable(True); self.e_key.set_can_focus(True)
         self.e_key.set_visibility(False); self.e_key.set_placeholder_text("sk-…")
         keyrow.pack_start(self.e_key, True, True, 0)
-        self.btn_show = Gtk.Button(label="显示")
+        self.btn_show = Gtk.Button(label=L.tr("显示"))
         self.btn_show.connect("clicked", self.toggle_key)
         keyrow.pack_start(self.btn_show, False, False, 0)
-        bp = Gtk.Button(label="粘贴")
+        bp = Gtk.Button(label=L.tr("粘贴"))
         bp.connect("clicked", self.paste_key)
         keyrow.pack_start(bp, False, False, 0)
         c.pack_start(self.kv("API Key", keyrow), False, False, 0)
 
         self.e_org = Gtk.Entry(); self.e_org.set_text(cfg.get("org", ""))
-        self.e_org.set_placeholder_text("可选：组织 / 项目 ID（org-…）")
+        self.e_org.set_placeholder_text(L.tr("可选：组织 / 项目 ID（org-…）"))
         c.pack_start(self.kv("组织 / 项目", self.e_org), False, False, 0)
 
         self.e_hdr = Gtk.Entry(); self.e_hdr.set_text(cfg.get("headers", ""))
@@ -1831,7 +1907,7 @@ class Win(Gtk.Window):
         for k, v in (("ask", "严格：每步都要我确认"),
                      ("smart", "智能：只确认有风险的动作（推荐）"),
                      ("auto", "自动：全部自动执行，仅拦高危命令")):
-            self.cmb_perm.append(k, v)
+            self.cmb_perm.append(k, L.tr(v))
         cur = str(cfg.get("permission", "smart"))
         self.cmb_perm.set_active_id(cur if cur in ("ask", "smart", "auto") else "smart")
         c3.pack_start(self.kv("确认策略", self.cmb_perm), False, False, 0)
@@ -1871,7 +1947,7 @@ class Win(Gtk.Window):
     def toggle_key(self, *a):
         vis = not self.e_key.get_visibility()
         self.e_key.set_visibility(vis)
-        self.btn_show.set_label("隐藏" if vis else "显示")
+        self.btn_show.set_label(L.tr("隐藏") if vis else L.tr("显示"))
 
     def paste_key(self, *a):
         try:
@@ -1879,11 +1955,11 @@ class Win(Gtk.Window):
             txt = (cb.wait_for_text() or "").strip()
             if txt:
                 self.e_key.set_text(txt)
-                self.lbl_ai.set_text("已粘贴 %d 个字符" % len(txt))
+                self.lbl_ai.set_text(L.tr("已粘贴 %d 个字符") % len(txt))
             else:
-                self.lbl_ai.set_text("剪贴板是空的")
+                self.lbl_ai.set_text(L.tr("剪贴板是空的"))
         except Exception as e:
-            self.lbl_ai.set_text("粘贴失败：%s" % e)
+            self.lbl_ai.set_text(L.tr("粘贴失败：%s") % e)
 
     def collect_ai(self):
         return {"enabled": self.sw_ai.get_active(),
@@ -1920,24 +1996,24 @@ class Win(Gtk.Window):
     def save_ai(self):
         cfg = self.collect_ai()
         if cfg["key"] and not cfg["base"]:
-            self.lbl_ai.set_text("请填写接口地址，例如 https://api.openai.com/v1")
+            self.lbl_ai.set_text(L.tr("请填写接口地址，例如 https://api.openai.com/v1"))
             return
         L.save_json("ai.json", cfg, secret=True)
-        self.lbl_ai.set_text("已保存（%s · %s）" % (cfg["model"], cfg["base"][:40]))
+        self.lbl_ai.set_text(L.tr("已保存（%s · %s）") % (cfg["model"], cfg["base"][:40]))
         self._restart_dock()
 
     def test_ai(self):
         cfg = self.collect_ai()
         if not cfg["key"]:
-            self.lbl_ai.set_text("先填 API Key 再测试")
+            self.lbl_ai.set_text(L.tr("先填 API Key 再测试"))
             return
-        self.lbl_ai.set_text("测试中…")
+        self.lbl_ai.set_text(L.tr("测试中…"))
         t0 = time.time()
 
         def work():
             try:
                 body = {"model": cfg["model"],
-                        "messages": [{"role": "user", "content": "只回复两个字：正常"}],
+                        "messages": [{"role": "user", "content": L.tr("只回复两个字：正常")}],
                         "max_tokens": 8}
                 hdrs = {"Authorization": "Bearer " + cfg["key"],
                         "Content-Type": "application/json"}
@@ -1955,9 +2031,9 @@ class Win(Gtk.Window):
                 ans = data["choices"][0]["message"].get("content", "")
                 usage = data.get("usage", {})
                 GLib.idle_add(self.lbl_ai.set_text,
-                              "✅ 连接成功 · %.1f 秒 · 模型回复「%s」· 用量 %s%s"
+                              L.tr("✅ 连接成功 · %.1f 秒 · 模型回复「%s」· 用量 %s%s")
                               % (time.time() - t0, ans.strip()[:40], usage.get("total_tokens", "?"),
-                                 "（跳过证书校验）" if relax else ""))
+                                 L.tr("（跳过证书校验）") if relax else ""))
             except urllib.error.HTTPError as e:
                 try:
                     d = e.read().decode()[:200]
@@ -1965,7 +2041,7 @@ class Win(Gtk.Window):
                     d = ""
                 GLib.idle_add(self.lbl_ai.set_text, "❌ HTTP %s %s\n%s" % (e.code, e.reason, d))
             except Exception as e:
-                GLib.idle_add(self.lbl_ai.set_text, "❌ 失败：%s" % str(e)[:160])
+                GLib.idle_add(self.lbl_ai.set_text, L.tr("❌ 失败：%s") % str(e)[:160])
         threading.Thread(target=work, daemon=True).start()
 
 

@@ -24,6 +24,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Gdk, GLib, Pango  # noqa: E402
 
 import averylib as L
+from averylib import t
 
 try:
     import cairo
@@ -89,7 +90,7 @@ class Launcher(Gtk.Window):
         self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
         self.set_resizable(False)
         self.set_default_size(WD, HT)
-        self.set_title("Avery 启动器")
+        self.set_title(L.tr("Avery 启动器"))
         self.get_style_context().add_class("lp")
         self.apps = L.installed_apps()
         self.files = []
@@ -104,7 +105,7 @@ class Launcher(Gtk.Window):
 
         head = Gtk.Box(spacing=8)
         self.entry = Gtk.Entry()
-        self.entry.set_placeholder_text("搜索应用和文件…")
+        self.entry.set_placeholder_text(L.tr("搜索应用和文件…"))
         # 每敲一个键就整页重建 40+ 行会卡；合并成 120ms 一次刷新（v111 优化）
         self._search_id = 0
         self.entry.connect("changed", self._on_search_changed)
@@ -125,7 +126,7 @@ class Launcher(Gtk.Window):
         self.hint = Gtk.Label()
         self.hint.get_style_context().add_class("hint")
         self.hint.set_xalign(0)
-        self.hint.set_text("↑↓ 选择 · Enter 打开 · Esc 关闭")
+        self.hint.set_text(L.tr("↑↓ 选择 · Enter 打开 · Esc 关闭"))
         outer.pack_start(self.hint, False, False, 0)
 
         self.connect("key-press-event", self.on_key)
@@ -246,7 +247,7 @@ class Launcher(Gtk.Window):
         apps = self.match_apps(q)
         files = self.match_files(q)
 
-        self.listbox.add(self.row("head", "应用" if apps else "应用（无匹配）", head=True))
+        self.listbox.add(self.row("head", t("apps") if apps else L.tr("应用（无匹配）"), head=True))
         for a in apps[:24]:
             r = self.row("app", a["_name"], a.get("_generic", "") or "", a.get("Icon"))
             r.payload = a
@@ -255,7 +256,7 @@ class Launcher(Gtk.Window):
 
         if q:
             self.listbox.add(Gtk.Separator())
-            self.listbox.add(self.row("head", "文件", head=True))
+            self.listbox.add(self.row("head", L.tr("文件"), head=True))
             if files:
                 for p in files:
                     name = os.path.basename(p) or p
@@ -264,7 +265,7 @@ class Launcher(Gtk.Window):
                     self.listbox.add(r)
                     self.rows.append(r)
             else:
-                r = self.row("none", "没有匹配的文件（索引可能还没建好）")
+                r = self.row("none", L.tr("没有匹配的文件（索引可能还没建好）"))
                 r.set_selectable(False)
                 self.listbox.add(r)
 
@@ -273,10 +274,10 @@ class Launcher(Gtk.Window):
         if first:
             self.listbox.select_row(first)
         if q:
-            self.hint.set_text("找到 %d 个应用 / %d 个文件 · Enter 打开 · Esc 关闭"
+            self.hint.set_text(L.tr("找到 %d 个应用 / %d 个文件 · Enter 打开 · Esc 关闭")
                                % (len(apps), len(files)))
         else:
-            self.hint.set_text("显示 %d 个应用 · 输入文字可同时搜应用和文件" % len(apps))
+            self.hint.set_text(L.tr("显示 %d 个应用 · 输入文字可同时搜应用和文件") % len(apps))
 
     # ---------------- 交互
     def on_key(self, w, e):

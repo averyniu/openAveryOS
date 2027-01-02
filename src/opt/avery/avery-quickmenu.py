@@ -21,10 +21,15 @@ import shutil
 import subprocess
 import time
 
+import sys
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import averylib as L  # noqa: E402
 
 ICONS = "/usr/share/avery/cc-icons"
 HOME = os.path.expanduser("~")
@@ -44,7 +49,7 @@ def has(cmd):
 
 
 def notify(summary, body=""):
-    sh(["notify-send", "-a", "Avery 快捷菜单", summary, body])
+    sh(["notify-send", "-a", L.tr("Avery 快捷菜单"), summary, body])
 
 
 # ---------------- 电池 ----------------
@@ -151,7 +156,7 @@ def windows_list():
         # 过滤自身界面：胶囊、快捷菜单、启动器、桌面层、任务管理器标题栏等
         low = title.lower()
         if any(k in low for k in ("avery dock", "快捷菜单", "启动器", "avery launcher",
-                                  "avery 桌面", "avery桌面", "desktop")):
+                                  "quick menu", "avery 桌面", "avery桌面", "desktop")):
             continue
         ws.append((parts[0], title))
     return ws
@@ -272,7 +277,7 @@ class QuickMenu(Gtk.Window):
         outer.set_border_width(16)
         outer.get_style_context().add_class("frame")
 
-        head = Gtk.Label(label="快捷菜单")
+        head = Gtk.Label(label=L.tr("快捷菜单"))
         head.get_style_context().add_class("head")
         head.set_halign(Gtk.Align.START)
         outer.pack_start(head, False, False, 0)
@@ -310,14 +315,14 @@ class QuickMenu(Gtk.Window):
         self.vol_scale.connect("button-release-event", self._slide_end)
         self.vol_scale.connect("value-changed", self._vol_slide)
         vrow.pack_start(self.vol_scale, True, True, 0)
-        self.mute_btn = Gtk.Button(label="静音")
+        self.mute_btn = Gtk.Button(label=L.tr("静音"))
         self.mute_btn.get_style_context().add_class("tile")
         self.mute_btn.connect("clicked", lambda _w: self._vol_click())
         vrow.pack_start(self.mute_btn, False, False, 0)
         outer.pack_start(vrow, False, False, 0)
 
         # 三、任务中心
-        t_lab = Gtk.Label(label="任务中心")
+        t_lab = Gtk.Label(label=L.tr("任务中心"))
         t_lab.get_style_context().add_class("sub")
         t_lab.set_halign(Gtk.Align.START)
         outer.pack_start(t_lab, False, False, 0)
@@ -326,7 +331,7 @@ class QuickMenu(Gtk.Window):
 
         # 四、消息侧边栏（可折叠）
         mrow = Gtk.Box(spacing=6)
-        self.msg_toggle = Gtk.Button(label="消息 ▾")
+        self.msg_toggle = Gtk.Button(label=L.tr("消息 ▾"))
         self.msg_toggle.get_style_context().add_class("tile")
         self.msg_toggle.connect("clicked", self._toggle_msgs)
         mrow.pack_start(self.msg_toggle, False, False, 0)
@@ -342,17 +347,17 @@ class QuickMenu(Gtk.Window):
         # 五、动作行：截屏 / 录屏 / 设置
         arow = Gtk.Box(spacing=8)
         for txt, cb in (("截屏", self._shot), ("录屏", self._rec), ("系统设置", self._settings)):
-            b = Gtk.Button(label=txt)
+            b = Gtk.Button(label=L.tr(txt))
             b.get_style_context().add_class("tile")
             b.connect("clicked", cb)
             arow.pack_start(b, True, True, 0)
             if txt == "录屏":
                 self.rec_btn = b
         if rec_pids():
-            self.rec_btn.set_label("停止录屏")
+            self.rec_btn.set_label(L.tr("停止录屏"))
         outer.pack_start(arow, False, False, 0)
 
-        foot = Gtk.Label(label="Ctrl+Alt+Q 或点胶囊上的总菜单按钮收起")
+        foot = Gtk.Label(label=L.tr("Ctrl+Alt+Q 或点胶囊上的总菜单按钮收起"))
         foot.get_style_context().add_class("sub")
         foot.set_halign(Gtk.Align.START)
         outer.pack_start(foot, False, False, 0)
@@ -371,7 +376,7 @@ class QuickMenu(Gtk.Window):
         box.get_style_context().add_class("tile")
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         v.set_border_width(8)
-        t = Gtk.Label(label=title)
+        t = Gtk.Label(label=L.tr(title))
         t.get_style_context().add_class("lbl")
         t.set_halign(Gtk.Align.START)
         val = Gtk.Label(label=value)
@@ -388,14 +393,14 @@ class QuickMenu(Gtk.Window):
     def _ime_text(self):
         s = ime_state()
         if s is None:
-            return "未装 fcitx5"
-        return "中文" if s == "2" else "English"
+            return L.tr("未装 fcitx5")
+        return L.tr("中文") if s == "2" else "English"
 
     def _vol_text(self):
         v = volume()
         if not v:
             return "—"
-        return ("静音" if v[1] else "%d%%" % v[0])
+        return (L.tr("静音") if v[1] else "%d%%" % v[0])
 
     def _toggle_ime(self):
         ime_toggle()
@@ -429,7 +434,7 @@ class QuickMenu(Gtk.Window):
             c.destroy()
         ws = windows_list()
         if not ws:
-            l = Gtk.Label(label="没有打开的窗口")
+            l = Gtk.Label(label=L.tr("没有打开的窗口"))
             l.get_style_context().add_class("sub")
             l.set_halign(Gtk.Align.START)
             self.task_box.pack_start(l, False, False, 0)
@@ -447,7 +452,7 @@ class QuickMenu(Gtk.Window):
         for c in self.msg_box.get_children():
             c.destroy()
         items = notifications()
-        self.msg_count.set_text(("最近 %d 条" % len(items)) if items else "暂无消息记录")
+        self.msg_count.set_text((L.tr("最近 %d 条") % len(items)) if items else L.tr("暂无消息记录"))
         for t, body, ts in items[-8:]:
             l = Gtk.Label(label=("• " + t)[:60])
             l.get_style_context().add_class("msg")
@@ -463,13 +468,13 @@ class QuickMenu(Gtk.Window):
         if vis:
             self.msg_box.hide()
             self.msg_box.set_no_show_all(True)
-            self.msg_toggle.set_label("消息 ▾")
+            self.msg_toggle.set_label(L.tr("消息 ▾"))
         else:
             self._fill_msgs()
             # no_show_all 会把 show_all 一起挡掉：展开前必须先放开，否则消息栏永远弹不出来（v111 修）
             self.msg_box.set_no_show_all(False)
             self.msg_box.show_all()
-            self.msg_toggle.set_label("消息 ▴")
+            self.msg_toggle.set_label(L.tr("消息 ▴"))
 
     # ---- 动作 ----
     def _shot(self):
@@ -478,7 +483,7 @@ class QuickMenu(Gtk.Window):
         try:
             os.makedirs(outdir, exist_ok=True)
         except Exception as e:
-            self._notify("截图失败", "无法创建图片目录：%s" % e)
+            self._notify(L.tr("截图失败"), L.tr("无法创建图片目录：%s") % e)
             return
         stamp = time.strftime("%Y%m%d-%H%M%S")
         dst = os.path.join(outdir, "截图-%s.png" % stamp)
@@ -491,7 +496,7 @@ class QuickMenu(Gtk.Window):
         elif has("xfce4-screenshooter"):
             argv = ["xfce4-screenshooter", "-f", "-s", outdir]
         else:
-            self._notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
+            self._notify(L.tr("截图失败"), L.tr("系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）"))
             return
         before = set()
         try:
@@ -502,13 +507,13 @@ class QuickMenu(Gtk.Window):
             p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
         except Exception as e:
-            self._notify("截图失败", str(e)[:120])
+            self._notify(L.tr("截图失败"), str(e)[:120])
             return
 
         def check(tries=1):
             try:
                 if p.poll() is not None and p.returncode not in (0, None):
-                    self._notify("截图失败", "截图工具返回 %s" % p.returncode)
+                    self._notify(L.tr("截图失败"), L.tr("截图工具返回 %s") % p.returncode)
                     return False
                 now = set(os.listdir(outdir))
             except Exception:
@@ -516,10 +521,10 @@ class QuickMenu(Gtk.Window):
             # xfce4-screenshooter 自己生成文件名（英文 Screenshot…），按"目录里多出新图片"判定
             new = [f for f in (now - before) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
             if os.path.exists(dst) or new:
-                self._notify("已截图", "保存到 ~/图片")
+                self._notify(L.tr("已截图"), L.tr("保存到 ~/图片"))
                 return False
             if tries >= 15:
-                self._notify("截图失败", "15 秒内没有生成截图文件")
+                self._notify(L.tr("截图失败"), L.tr("15 秒内没有生成截图文件"))
                 return False
             GLib.timeout_add_seconds(1, check, tries + 1)
             return False
@@ -528,13 +533,13 @@ class QuickMenu(Gtk.Window):
     def _rec(self):
         on = toggle_record()
         if on is None:
-            self.rec_btn.set_label("录屏")
-            self._notify("录屏没起来", "请查看同目录的 .log；常见原因是 ffmpeg/x11grab 不可用")
+            self.rec_btn.set_label(L.tr("录屏"))
+            self._notify(L.tr("录屏没起来"), L.tr("请查看同目录的 .log；常见原因是 ffmpeg/x11grab 不可用"))
             return
         if getattr(self, "rec_btn", None) is not None:
-            self.rec_btn.set_label("停止录屏" if on else "录屏")
-        self._notify("录屏已开始" if on else "录屏已结束",
-                     "文件在 ~/视频" if on else "视频已保存到 ~/视频")
+            self.rec_btn.set_label(L.tr("停止录屏") if on else L.tr("录屏"))
+        self._notify(L.tr("录屏已开始") if on else L.tr("录屏已结束"),
+                     L.tr("文件在 ~/视频") if on else L.tr("视频已保存到 ~/视频"))
 
     def _notify(self, title, body):
         if has("notify-send"):

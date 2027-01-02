@@ -13,6 +13,7 @@ xfce4-screenshooter / ffmpeg / nmcli），没有可用实现的功能给出明�
 不假装能用。
 """
 import os
+import sys
 import re
 import json
 import time
@@ -24,6 +25,9 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Pango
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import averylib as L  # noqa: E402
 
 ICONS = "/usr/share/avery/cc-icons"
 HOME = os.path.expanduser("~")
@@ -65,7 +69,7 @@ def xfset(channel, prop, val):
 
 
 def notify(summary, body=""):
-    sh(["notify-send", "-a", "Avery 控制中心", summary, body])
+    sh(["notify-send", "-a", L.tr("Avery 控制中心"), summary, body])
 
 
 def launch(args):
@@ -188,12 +192,12 @@ def tg_loc(cur):
 
 # ---------------- 计时器 / 录屏 交互 ----------------
 def timer_dialog():
-    dlg = Gtk.Dialog(title="计时器", flags=0)
-    dlg.add_buttons("取消", Gtk.ResponseType.CANCEL, "开始", Gtk.ResponseType.OK)
+    dlg = Gtk.Dialog(title=L.tr("计时器"), flags=0)
+    dlg.add_buttons(L.tr("取消"), Gtk.ResponseType.CANCEL, L.tr("开始"), Gtk.ResponseType.OK)
     box = dlg.get_content_area()
     box.set_spacing(8)
     box.set_border_width(14)
-    lab = Gtk.Label(label="多少分钟？（1-180）")
+    lab = Gtk.Label(label=L.tr("多少分钟？（1-180）"))
     entry = Gtk.Entry()
     entry.set_text("5")
     box.add(lab)
@@ -205,14 +209,14 @@ def timer_dialog():
         except Exception:
             mins = 5
         threading.Thread(target=_timer_worker, args=(mins,), daemon=True).start()
-        notify("计时器已开始", "%d 分钟后提醒你" % mins)
+        notify(L.tr("计时器已开始"), L.tr("%d 分钟后提醒你") % mins)
     dlg.destroy()
 
 
 def _timer_worker(mins):
     import time
     time.sleep(mins * 60)
-    notify("时间到", "%d 分钟计时结束" % mins)
+    notify(L.tr("时间到"), L.tr("%d 分钟计时结束") % mins)
 
 
 _REC_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
@@ -272,7 +276,7 @@ def _screenrec_unlocked():
             os.unlink(REC_PID)
         except Exception:
             pass
-        notify("录屏已结束", "文件保存在 视频 目录")
+        notify(L.tr("录屏已结束"), L.tr("文件保存在 视频 目录"))
         return
     outdir = os.path.join(HOME, "视频")
     os.makedirs(outdir, exist_ok=True)
@@ -294,10 +298,10 @@ def _screenrec_unlocked():
             err = lines[-1] if lines else ""
         except Exception:
             err = ""
-        notify("录屏没起来", (err[:120] or "ffmpeg 启动失败，检查 x11grab / 分辨率"))
+        notify(L.tr("录屏没起来"), (err[:120] or L.tr("ffmpeg 启动失败，检查 x11grab / 分辨率")))
         return
     open(REC_PID, "w").write(str(p.pid))
-    notify("录屏中", "再点一次「录屏」结束（文件在 视频 目录）")
+    notify(L.tr("录屏中"), L.tr("再点一次「录屏」结束（文件在 视频 目录）"))
 
 
 def screenrec():
@@ -361,16 +365,16 @@ def _hotspot_conn():
 def hotspot():
     st = wifi_state()
     if not st["wifi"]:
-        notify("没有无线网卡", "本机没有 Wi-Fi 设备，个人热点需要无线网卡")
+        notify(L.tr("没有无线网卡"), L.tr("本机没有 Wi-Fi 设备，个人热点需要无线网卡"))
         return
     conn = _hotspot_conn() or (st["hotspot"] and "AveryOS")
     if conn:
         sh(["nmcli", "connection", "down", conn])
         left = _hotspot_conn()
         if left:
-            notify("热点没关掉", "连接 %s 仍在运行，可到设置里手动断开" % left)
+            notify(L.tr("热点没关掉"), L.tr("连接 %s 仍在运行，可到设置里手动断开") % left)
         else:
-            notify("已关闭热点", "无线已恢复为普通模式")
+            notify(L.tr("已关闭热点"), L.tr("无线已恢复为普通模式"))
         return
     if not st["radio_on"]:
         sh(["nmcli", "radio", "wifi", "on"])
@@ -381,11 +385,11 @@ def hotspot():
         r = sh(["nmcli", "device", "wifi", "hotspot", "ifname", st["wifi"][0],
                 "ssid", conf["ssid"], "password", conf["password"]])
         if _hotspot_conn():
-            notify("热点已开启", "SSID: %s\n密码: %s" % (conf["ssid"], conf["password"]))
+            notify(L.tr("热点已开启"), L.tr("SSID: %s\n密码: %s") % (conf["ssid"], conf["password"]))
         else:
-            notify("热点没起来", (r[1] or "").strip()[:120] or "nmcli 启动失败")
+            notify(L.tr("热点没起来"), (r[1] or "").strip()[:120] or L.tr("nmcli 启动失败"))
 
-    notify("正在开启个人热点", "SSID: %s" % conf["ssid"])
+    notify(L.tr("正在开启个人热点"), L.tr("SSID: %s") % conf["ssid"])
     threading.Thread(target=_up, daemon=True).start()
 
 
@@ -395,7 +399,7 @@ def shot(region=False):
     try:
         os.makedirs(outdir, exist_ok=True)
     except Exception as e:
-        notify("截图失败", "无法创建图片目录：%s" % e)
+        notify(L.tr("截图失败"), L.tr("无法创建图片目录：%s") % e)
         return
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = os.path.join(outdir, "截图-%s.png" % stamp)
@@ -408,14 +412,14 @@ def shot(region=False):
     elif which("xfce4-screenshooter"):
         argv = ["xfce4-screenshooter", "-r" if region else "-f", "-s", outdir]
     else:
-        notify("截图失败", "系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）")
+        notify(L.tr("截图失败"), L.tr("系统里没有可用的截图工具（import / scrot / maim / xfce4-screenshooter）"))
         return
     try:
         before = set(os.listdir(outdir))
     except Exception:
         before = set()
     if not launch(argv):
-        notify("截图失败", "截图工具启动失败：%s" % argv[0])
+        notify(L.tr("截图失败"), L.tr("截图工具启动失败：%s") % argv[0])
         return
 
     def _check(tries=0):
@@ -427,10 +431,10 @@ def shot(region=False):
         new = [f for f in (now - before) if f.lower().endswith((".png", ".jpg", ".jpeg"))]
         hit = os.path.exists(base) or bool(new)
         if hit:
-            notify("区域截图完成" if region else "截图完成", "保存到 ~/图片")
+            notify(L.tr("区域截图完成") if region else L.tr("截图完成"), L.tr("保存到 ~/图片"))
             return False
         if tries >= 8:                  # 8 秒还没有：区域截图被取消，或工具失败
-            notify("没有生成截图", "如果是区域截图，可能是取消了选择；否则请检查截图工具")
+            notify(L.tr("没有生成截图"), L.tr("如果是区域截图，可能是取消了选择；否则请检查截图工具"))
             return False
         GLib.timeout_add_seconds(1, _check, tries + 1)
         return False
@@ -442,23 +446,22 @@ FEATURES = [
     Feature("location", "位置信息", "location", "toggle", state=st_loc, run=tg_loc),
     Feature("airplane", "飞行模式", "airplane", "toggle", state=st_air, run=tg_air),
     Feature("cast", "无线投屏", "cast", "action",
-            run=lambda: notify("无线投屏：本版未实现",
-                               "只做了入口检测。要做需要 Miracast/Chromecast 接收端与网络发现，"
-                               "已在待办里，暂不承诺可用。")),
+            run=lambda: notify(L.tr("无线投屏：本版未实现"),
+                               L.tr("只做了入口检测。要做需要 Miracast/Chromecast 接收端与网络发现，已在待办里，暂不承诺可用。"))),
     Feature("saver", "省电模式", "battery", "toggle", state=st_saver, run=tg_saver),
     Feature("eye", "护眼模式", "eye", "toggle", state=st_eye, run=tg_eye),
     Feature("dark", "深色模式", "dark", "toggle", state=st_dark, run=tg_dark),
     Feature("recorder", "录音机", "recorder", "action",
-            run=lambda: launch(["audacity"]) or notify("录音机", "未找到 Audacity")),
+            run=lambda: launch(["audacity"]) or notify(L.tr("录音机"), L.tr("未找到 Audacity"))),
     Feature("timer", "计时器", "clock", "action", run=timer_dialog),
     Feature("calc", "计算器", "calc", "action",
-            run=lambda: launch(["xcalc"]) or notify("计算器", "未找到 xcalc")),
+            run=lambda: launch(["xcalc"]) or notify(L.tr("计算器"), L.tr("未找到 xcalc"))),
     Feature("note", "速记", "note", "action",
-            run=lambda: launch(["mousepad"]) or notify("速记", "未找到 Mousepad")),
+            run=lambda: launch(["mousepad"]) or notify(L.tr("速记"), L.tr("未找到 Mousepad"))),
     Feature("screenrec", "录屏", "screenrec", "action", run=screenrec),
     Feature("keyshare", "键鼠共享", "keyshare", "action",
-            run=lambda: notify("键鼠共享：本版未实现",
-                               "设置里还没有配对界面，此入口不做任何连接操作。")),
+            run=lambda: notify(L.tr("键鼠共享：本版未实现"),
+                               L.tr("设置里还没有配对界面，此入口不做任何连接操作。"))),
     Feature("screenshot", "截屏", "screenshot", "action", run=lambda: shot(False)),
     Feature("area", "区域截屏", "area", "action", run=lambda: shot(True)),
     Feature("hotspot", "个人热点", "hotspot", "action", run=hotspot),
@@ -491,7 +494,7 @@ class Tile(Gtk.EventBox):
             img.set_from_file(path)
         img.set_pixel_size(52)
         img.set_halign(Gtk.Align.CENTER)
-        self.label = Gtk.Label(label=feat.title)
+        self.label = Gtk.Label(label=L.tr(feat.title))
         self.label.get_style_context().add_class("title")
         self.label.set_ellipsize(Pango.EllipsizeMode.END)
         self.label.set_halign(Gtk.Align.CENTER)
@@ -527,22 +530,22 @@ class Tile(Gtk.EventBox):
                 got = f.run(cur)
                 # 目标状态和回读状态对不上：说明系统没接受（权限/xfconf/后端服务问题）
                 if isinstance(got, bool) and got == cur:
-                    notify("%s 未生效" % f.title,
-                           "系统没有接受这次更改，可能缺少权限或对应服务未运行。")
+                    notify(L.tr("%s 未生效") % L.tr(f.title),
+                           L.tr("系统没有接受这次更改，可能缺少权限或对应服务未运行。"))
             except Exception as e:
-                notify("操作失败", str(e))
+                notify(L.tr("操作失败"), str(e))
         else:
             try:
                 f.run()
             except Exception as e:
-                notify("操作失败", str(e))
+                notify(L.tr("操作失败"), str(e))
         GLib.timeout_add(400, lambda: (self.refresh(), False)[1])
         return True
 
 
 class Window(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Avery 控制中心")
+        super().__init__(title=L.tr("Avery 控制中心"))
         self.set_default_size(670, 812)
         self.set_position(Gtk.WindowPosition.CENTER)
         provider = Gtk.CssProvider()
@@ -552,10 +555,10 @@ class Window(Gtk.Window):
 
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         outer.set_border_width(18)
-        head = Gtk.Label(label="控制中心")
+        head = Gtk.Label(label=L.tr("控制中心"))
         head.get_style_context().add_class("head")
         head.set_halign(Gtk.Align.START)
-        sub = Gtk.Label(label="开关 / 工具 · 系统自带开源软件直接打开")
+        sub = Gtk.Label(label=L.tr("开关 / 工具 · 系统自带开源软件直接打开"))
         sub.get_style_context().add_class("sub")
         sub.set_halign(Gtk.Align.START)
         outer.pack_start(head, False, False, 0)
@@ -571,7 +574,7 @@ class Window(Gtk.Window):
             self.tiles.append(t)
         outer.pack_start(grid, False, False, 6)
 
-        foot = Gtk.Label(label="快捷键：Ctrl+Alt+C 打开控制中心 · Super+A 启动器")
+        foot = Gtk.Label(label=L.tr("快捷键：Ctrl+Alt+C 打开控制中心 · Super+A 启动器"))
         foot.get_style_context().add_class("sub")
         foot.set_halign(Gtk.Align.START)
         outer.pack_start(foot, False, False, 0)

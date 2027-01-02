@@ -12,12 +12,12 @@
 #   sudo bash scripts/build-full-images.sh            # 完整流程（约 30-60 分钟）
 #   sudo bash scripts/build-full-images.sh --rootfs-only   # 只构建 rootfs（调试用）
 #
-# 产物（<版本号> 默认 7.3.2）：
+# 产物（<版本号> 默认 7.3.5）：
 #   build/openAveryOS-<ver>-x86_64.qcow2   安装盘（20 GiB 虚拟盘，首次开机走 OOBE）
 #   build/openAveryOS-<ver>-x86_64.iso     体验/安装 Live ISO（BIOS+UEFI，casper）
 set -euo pipefail
 
-VER="${AVERYOS_VERSION:-7.3.2}"
+VER="${AVERYOS_VERSION:-7.3.5}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${AVERYOS_BUILD_DIR:-$REPO/build}"
 ROOTFS="$WORK/rootfs"
@@ -76,7 +76,7 @@ chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::="
     curl ca-certificates sudo procps psmisc iproute2 net-tools pciutils usbutils bc \
     xdg-user-dirs gvfs
 chroot "$ROOTFS" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
-chroot "$ROOTFS" sh -c "sed -i 's/^# *\(zh_CN.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen"
+chroot "$ROOTFS" sh -c "sed -i 's/^# *\(zh_CN.UTF-8 UTF-8\)/\1/;s/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen"
 chroot "$ROOTFS" fc-cache -f >/dev/null 2>&1 || true
 
 echo "== 3) 注入自研层 =="

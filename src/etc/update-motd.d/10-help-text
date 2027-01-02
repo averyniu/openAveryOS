@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # ASCII-only motd: the Linux console has no CJK font, Chinese would render as boxes.
 cat <<'TXT'
-openAveryOS 7 (Aurora)
+openAveryOS 7.3.5 (Aurora)
   Docs   https://github.com/averyniu/openAveryOS
   Diag   avery-diag    HW profile: avery-hwdetect    Adapt: avery-adapt status
   Perf   avery-perf    License: GPL-3.0-or-later

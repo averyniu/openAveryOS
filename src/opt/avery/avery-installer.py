@@ -9,7 +9,10 @@
 进度按已写字节 / 总字节实时推进；写完 sync 后提示重启。
 只做一件危险但直白的事：整盘覆盖。写之前必须输入 yes 二次确认。
 """
-import os, re, subprocess, threading, shlex
+import os, re, subprocess, sys, threading, shlex
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import averylib as L  # noqa: E402
 
 IMG_CANDIDATES = [
     "/run/live/medium/openaveryos.img.gz",
@@ -80,7 +83,7 @@ def gui():
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk, GLib
 
-    win = Gtk.Window(title="安装 openAveryOS")
+    win = Gtk.Window(title=L.tr("安装 openAveryOS"))
     win.set_default_size(720, 520)
     win.set_position(Gtk.WindowPosition.CENTER)
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -89,16 +92,14 @@ def gui():
     win.add(outer)
 
     t = Gtk.Label()
-    t.set_markup("<span size='x-large' weight='bold'>安装到本机硬盘</span>")
+    t.set_markup("<span size='x-large' weight='bold'>%s</span>" % GLib.markup_escape_text(L.tr("安装到本机硬盘")))
     t.set_xalign(0)
     outer.pack_start(t, False, False, 0)
 
     img = find_image()
-    msg = ("将把系统镜像写入你选择的磁盘。\n"
-           "⚠️ 该磁盘上的**所有数据会被清空**，且不可恢复。\n"
-           "如果是双系统机器，请确认选中的是空盘或你有备份的盘。")
+    msg = L.tr("将把系统镜像写入你选择的磁盘。\n⚠️ 该磁盘上的**所有数据会被清空**，且不可恢复。\n如果是双系统机器，请确认选中的是空盘或你有备份的盘。")
     if not img:
-        msg = "没有找到安装镜像包（openaveryos.img.gz）。\n请确认是从 openAveryOS 的 ISO 启动的。"
+        msg = L.tr("没有找到安装镜像包（openaveryos.img.gz）。\n请确认是从 openAveryOS 的 ISO 启动的。")
     lbl = Gtk.Label(label=msg); lbl.set_xalign(0); lbl.set_line_wrap(True)
     outer.pack_start(lbl, False, False, 0)
 
@@ -109,7 +110,7 @@ def gui():
     outer.pack_start(combo, False, False, 0)
 
     entry = Gtk.Entry()
-    entry.set_placeholder_text("输入 yes 确认要清空该磁盘")
+    entry.set_placeholder_text(L.tr("输入 yes 确认要清空该磁盘"))
     outer.pack_start(entry, False, False, 0)
 
     pbar = Gtk.ProgressBar()
@@ -141,7 +142,7 @@ def gui():
                     unit = part.split()[1]
                     mult = {"bytes": 1, "kB": 1000, "MB": 1e6, "GB": 1e9}.get(unit, 1)
                     done = num * mult
-                    GLib.idle_add(pbar.set_text, "正在写入：%.2f GB（解压中，百分比无法预先精确计算）" % (done / 1e9))
+                    GLib.idle_add(pbar.set_text, L.tr("正在写入：%.2f GB（解压中，百分比无法预先精确计算）") % (done / 1e9))
                 except Exception:
                     pass
         rc = p.wait()
@@ -155,31 +156,31 @@ def gui():
         entry.set_sensitive(True)
         if rc == 0:
             subprocess.run(["sync"])
-            status.set_text("✓ 写入完成。请拔掉安装盘并重启，系统会从硬盘启动。")
+            status.set_text(L.tr("✓ 写入完成。请拔掉安装盘并重启，系统会从硬盘启动。"))
             pbar.set_fraction(1.0)
             pbar.set_text("100%")
         else:
-            status.set_text("✗ 写入失败（管道返回 %s）。gunzip 或 dd 任一环节失败都会到这里；目标盘可能已部分写入，请重试。" % rc)
-            pbar.set_text("写入失败")
+            status.set_text(L.tr("✗ 写入失败（管道返回 %s）。gunzip 或 dd 任一环节失败都会到这里；目标盘可能已部分写入，请重试。") % rc)
+            pbar.set_text(L.tr("写入失败"))
 
     def go(*_):
         nonlocal installing
         if installing:
             return
         if not img:
-            status.set_text("缺少镜像包，无法安装")
+            status.set_text(L.tr("缺少镜像包，无法安装"))
             return
         if entry.get_text().strip().lower() != "yes":
-            status.set_text("请先输入 yes 确认")
+            status.set_text(L.tr("请先输入 yes 确认"))
             return
         dev = "/dev/" + (combo.get_active_id() or "")
         if dev == "/dev/None" or not combo.get_active_id():
-            status.set_text("请选择目标磁盘")
+            status.set_text(L.tr("请选择目标磁盘"))
             return
         if (combo.get_active_id() or "") in _busy_disks():
-            status.set_text("这块盘正在使用中（有分区已挂载），不能作为安装目标")
+            status.set_text(L.tr("这块盘正在使用中（有分区已挂载），不能作为安装目标"))
             return
-        status.set_text("正在写入 %s …（请勿断电；此操作会整盘覆盖）" % dev)
+        status.set_text(L.tr("正在写入 %s …（请勿断电；此操作会整盘覆盖）") % dev)
         installing = True
         b.set_sensitive(False)
         combo.set_sensitive(False)
@@ -189,17 +190,17 @@ def gui():
 
     def on_delete(*_):
         if installing:
-            status.set_text("正在写盘，不能关闭安装器；请等待完成，避免中途退出失去状态。")
+            status.set_text(L.tr("正在写盘，不能关闭安装器；请等待完成，避免中途退出失去状态。"))
             return True
         return False
 
     bar = Gtk.Box(spacing=10)
     outer.pack_start(bar, False, False, 0)
-    b = Gtk.Button(label="开始安装")
+    b = Gtk.Button(label=L.tr("开始安装"))
     b.get_style_context().add_class("destructive-action")
     b.connect("clicked", go)
     bar.pack_end(b, False, False, 0)
-    b2 = Gtk.Button(label="退出")
+    b2 = Gtk.Button(label=L.tr("退出"))
     b2.connect("clicked", lambda *_: win.destroy())
     bar.pack_start(b2, False, False, 0)
 

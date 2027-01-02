@@ -221,8 +221,7 @@ class App(Gtk.Window):
         else:
             self.new_chat()
         if not L.ai_ready():
-            self.add_bubble("a", "**还没配置接口。** 点右上角 ⚙ → AI 助手，填上 Base URL、API Key 和模型名即可。\n"
-                                 "支持任何 OpenAI 兼容服务（官方、DeepSeek、通义、Kimi、本地 vLLM / Ollama 都能用）。")
+            self.add_bubble("a", L.tr("**还没配置接口。** 点右上角 ⚙ → AI 助手，填上 Base URL、API Key 和模型名即可。\n支持任何 OpenAI 兼容服务（官方、DeepSeek、通义、Kimi、本地 vLLM / Ollama 都能用）。"))
 
     # ---------------- 侧栏 ----------------
     def build_side(self):
@@ -249,7 +248,7 @@ class App(Gtk.Window):
         sw.add(self.side_list)
         side.pack_start(sw, True, True, 0)
 
-        foot = Gtk.Label(label="会话保存在本机")
+        foot = Gtk.Label(label=L.tr("会话保存在本机"))
         foot.get_style_context().add_class("hint")
         side.pack_end(foot, False, False, 0)
         return side
@@ -259,7 +258,7 @@ class App(Gtk.Window):
             ch.destroy()
         for s in self.sessions[:40]:
             row = Gtk.Box(spacing=2)
-            b = Gtk.Button(label=(s["title"] or "新对话")[:16])
+            b = Gtk.Button(label=(s["title"] or L.tr("新对话"))[:16])
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.set_alignment(0, 0.5)
             b.connect("clicked", lambda _w, sid=s["id"]: self.load_session(sid))
@@ -290,7 +289,7 @@ class App(Gtk.Window):
         head.pack_start(self.lbl_model, False, False, 0)
 
         self.cmb_perm = Gtk.ComboBoxText()
-        for k, v in (("ask", "严格确认"), ("smart", "智能确认"), ("auto", "自动执行")):
+        for k, v in (("ask", L.tr("严格确认")), ("smart", L.tr("智能确认")), ("auto", L.tr("自动执行"))):
             self.cmb_perm.append(k, v)
         cur = str(self.cfg.get("permission", "smart"))
         self.cmb_perm.set_active_id(cur if cur in ("ask", "smart", "auto") else "smart")
@@ -321,7 +320,7 @@ class App(Gtk.Window):
         # 快捷指令
         chips = Gtk.Box(spacing=6)
         chips.set_margin_start(12); chips.set_margin_end(12)
-        for txt in ("整理下载文件夹", "看看这台电脑配置", "清理缓存腾空间", "装个截图工具", "现在几点了"):
+        for txt in (L.tr("整理下载文件夹"), L.tr("看看这台电脑配置"), L.tr("清理缓存腾空间"), L.tr("装个截图工具"), L.tr("现在几点了")):
             b = Gtk.Button(label=txt)
             b.get_style_context().add_class("chip")
             b.set_relief(Gtk.ReliefStyle.NONE)
@@ -345,17 +344,17 @@ class App(Gtk.Window):
         row.pack_start(sc, True, True, 0)
 
         col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.btn = Gtk.Button(label="发送")
+        self.btn = Gtk.Button(label=L.tr("发送"))
         self.btn.connect("clicked", self.send)
         col.pack_start(self.btn, False, False, 0)
-        self.btn_stop = Gtk.Button(label="停止")
+        self.btn_stop = Gtk.Button(label=L.tr("停止"))
         self.btn_stop.connect("clicked", self.stop)
         col.pack_start(self.btn_stop, False, False, 0)
         row.pack_end(col, False, False, 0)
         wrap.pack_start(row, False, False, 0)
 
         bar = Gtk.Box(spacing=8)
-        self.status = Gtk.Label(label="Enter 发送 · Shift+Enter 换行")
+        self.status = Gtk.Label(label=L.tr("Enter 发送 · Shift+Enter 换行"))
         self.status.get_style_context().add_class("status")
         self.status.set_xalign(0)
         bar.pack_start(self.status, True, True, 0)
@@ -396,8 +395,7 @@ class App(Gtk.Window):
         self.cur_sid = uuid.uuid4().hex[:12]
         self.sessions.insert(0, {"id": self.cur_sid, "title": "", "ts": time.time(), "msgs": []})
         self.refresh_side()
-        self.add_bubble("a", "新对话开始。想让我做什么？\n比如：「把窗口都整理一下」「看看磁盘还剩多少」"
-                             "「打开设置里的蓝牙」「帮我在火狐搜今天的新闻」。")
+        self.add_bubble("a", L.tr("新对话开始。想让我做什么？\n比如：「把窗口都整理一下」「看看磁盘还剩多少」「打开设置里的蓝牙」「帮我在火狐搜今天的新闻」。"))
         self.save_sessions()
 
     def load_session(self, sid):
@@ -422,7 +420,7 @@ class App(Gtk.Window):
             elif role == "tool":
                 self.history.append(m)
         if not s.get("msgs"):
-            self.add_bubble("a", "这个会话还没有内容。直接说要做什么就行，比如「看看这台电脑配置」。")
+            self.add_bubble("a", L.tr("这个会话还没有内容。直接说要做什么就行，比如「看看这台电脑配置」。"))
         self.refresh_side()
 
     def del_session(self, sid):
@@ -453,7 +451,7 @@ class App(Gtk.Window):
     # ---------------- 消息气泡 ----------------
     def add_bubble(self, role, text):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        av = Gtk.Label(label=("你" if role == "u" else "AI"))
+        av = Gtk.Label(label=(L.tr("你") if role == "u" else "AI"))
         av.get_style_context().add_class("av-u" if role == "u" else "av-a")
         av.set_valign(Gtk.Align.START)
         bubble = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -473,7 +471,7 @@ class App(Gtk.Window):
         ftime.get_style_context().add_class("hint")
         foot.pack_start(ftime, False, False, 0)
         if role == "a":
-            cp = Gtk.Button(label="复制")
+            cp = Gtk.Button(label=L.tr("复制"))
             cp.set_relief(Gtk.ReliefStyle.NONE)
             cp.get_style_context().add_class("hint")
             cp.connect("clicked", lambda _w: self.copy_text(text))
@@ -495,9 +493,9 @@ class App(Gtk.Window):
         try:
             p = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)
             p.communicate(str(text).encode())
-            self.flash_status("已复制")
+            self.flash_status(L.tr("已复制"))
         except Exception as e:
-            self.flash_status("复制失败：%s" % e)
+            self.flash_status(L.tr("复制失败：%s") % e)
 
     def add_tool_card(self, name, args):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -573,7 +571,7 @@ class App(Gtk.Window):
         if not text or self.busy:
             return
         if not L.ai_ready():
-            self.add_bubble("a", "还没配置接口。点 ⚙ → AI 助手 填写 Base URL / API Key / 模型名。")
+            self.add_bubble("a", L.tr("还没配置接口。点 ⚙ → AI 助手 填写 Base URL / API Key / 模型名。"))
             return
         self.clear_input()
         self.add_bubble("u", text)
@@ -591,7 +589,7 @@ class App(Gtk.Window):
 
     def stop(self, *a):
         self.cancel = True
-        self.flash_status("正在停止…")
+        self.flash_status(L.tr("正在停止…"))
 
     def finish(self):
         self.busy = False
@@ -715,20 +713,25 @@ class App(Gtk.Window):
             while hist and (hist[0].get("role") == "tool"
                             or (hist[0].get("role") == "assistant" and hist[0].get("tool_calls"))):
                 hist = hist[1:]
-            msgs = [{"role": "system", "content": SYS_PROMPT}] + hist
+            sys_prompt = SYS_PROMPT
+            if L.ui_lang() == "en":
+                sys_prompt += ("\nIMPORTANT: The user's interface language is English. Always reply in English "
+                               "(this overrides rule 3 above). Tool outputs may be in Chinese; translate and "
+                               "summarize them in English.")
+            msgs = [{"role": "system", "content": sys_prompt}] + hist
             last_sig, repeat = None, 0
             for _ in range(rounds):
                 if self.cancel:
-                    GLib.idle_add(self.done, "", "已停止", True)
+                    GLib.idle_add(self.done, "", L.tr("已停止"), True)
                     return
                 content, calls, usage = self.call_model(msgs)
                 if self.cancel:
-                    GLib.idle_add(self.done, "", "已停止", True)
+                    GLib.idle_add(self.done, "", L.tr("已停止"), True)
                     return
                 if usage.get("total_tokens"):
                     self.tokens += int(usage["total_tokens"])
                 if not calls:
-                    ans = content.strip() or "（模型没有返回内容）"
+                    ans = content.strip() or L.tr("（模型没有返回内容）")
                     self.history.append({"role": "assistant", "content": ans})
                     GLib.idle_add(self.done, ans,
                                   "%.1fs · %d tokens" % (time.time() - self.t0, self.tokens))
@@ -738,8 +741,8 @@ class App(Gtk.Window):
                 repeat = repeat + 1 if sig == last_sig else 1
                 last_sig = sig
                 if repeat > 2:
-                    GLib.idle_add(self.done, "（模型重复要求同一个动作，已中止以防死循环）",
-                                  "已中止", True)
+                    GLib.idle_add(self.done, L.tr("（模型重复要求同一个动作，已中止以防死循环）"),
+                                  L.tr("已中止"), True)
                     return
                 # 流式气泡已经把这轮的说明显示出来了，直接留作正文，不再重复插入
                 self.live = None
@@ -755,8 +758,8 @@ class App(Gtk.Window):
                         args = {}
                     card = self._call_ui(self.add_tool_card, fn, args)
                     if self.cancel:
-                        self._call_ui(self.set_card, card, "err", "用户已停止")
-                        GLib.idle_add(self.done, "", "已停止", True)
+                        self._call_ui(self.set_card, card, "err", L.tr("用户已停止"))
+                        GLib.idle_add(self.done, "", L.tr("已停止"), True)
                         return
                     # 只有审批在 GTK 主线程；真正执行留在后台线程，避免长命令卡死 UI/停止按钮。
                     denied = self._call_ui(self.authorize_tool, fn, args)
@@ -768,8 +771,8 @@ class App(Gtk.Window):
                                  "content": str(result)[:4000]})
                     self.history.append({"role": "tool", "content": str(result)[:4000],
                                          "tool_call_id": c.get("id", "")})
-            GLib.idle_add(self.done, "（工具调用达到上限 %d 轮，先停在这里，你可以让我继续）" % rounds,
-                          "达到轮数上限", True)
+            GLib.idle_add(self.done, L.tr("（工具调用达到上限 %d 轮，先停在这里，你可以让我继续）") % rounds,
+                          L.tr("达到轮数上限"), True)
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -813,7 +816,7 @@ class App(Gtk.Window):
         self.live = None
         GLib.idle_add(self.scroll_bottom)
         self.lbl_tok.set_text(meta if meta else "")
-        self.flash_status("Enter 发送 · Shift+Enter 换行")
+        self.flash_status(L.tr("Enter 发送 · Shift+Enter 换行"))
         self.persist()
         self.finish()
         return False
@@ -825,10 +828,8 @@ class App(Gtk.Window):
             except Exception:
                 pass
             self.live = None
-        self.add_bubble("a", "**请求失败**：%s\n\n排查顺序：\n1. 设置里 Base URL 是否以 `/v1` 结尾\n"
-                             "2. API Key 是否有效、额度是否够\n3. 模型名是否存在于该服务\n"
-                             "4. 本机能否联网（可让我执行 `net_info` 看网络）" % err)
-        self.flash_status("失败")
+        self.add_bubble("a", L.tr("**请求失败**：%s\n\n排查顺序：\n1. 设置里 Base URL 是否以 `/v1` 结尾\n2. API Key 是否有效、额度是否够\n3. 模型名是否存在于该服务\n4. 本机能否联网（可让我执行 `net_info` 看网络）") % err)
+        self.flash_status(L.tr("失败"))
         self.persist()
         self.finish()
         return False
@@ -838,8 +839,8 @@ class App(Gtk.Window):
         d = Gtk.MessageDialog(transient_for=self, modal=True, text=title,
                               message_type=Gtk.MessageType.QUESTION)
         d.format_secondary_text(str(detail)[:900])
-        d.add_button("拒绝", Gtk.ResponseType.CANCEL)
-        d.add_button("允许", Gtk.ResponseType.OK)
+        d.add_button(L.tr("拒绝"), Gtk.ResponseType.CANCEL)
+        d.add_button(L.tr("允许"), Gtk.ResponseType.OK)
         r = d.run()
         d.destroy()
         return r == Gtk.ResponseType.OK
@@ -876,11 +877,11 @@ class App(Gtk.Window):
             L.audit("ai_blocked", cmd_check, ok=False)
             return "已阻止：这条命令可能破坏系统。如确需执行请自己在终端运行。"
         if self.need_confirm(name, args):
-            label = {"run_command": "允许 AI 执行这条命令？", "run_background": "允许 AI 后台执行？",
-                     "install_package": "允许 AI 安装软件包？", "write_file": "允许 AI 写入文件？",
-                     "trash_path": "允许 AI 把文件移到回收站？", "kill_process": "允许结束这个进程？",
-                     "type_text": "允许 AI 输入文字？", "make_dir": "允许创建目录？",
-                     "run_sudo": "允许以管理员权限执行？"}.get(name, "允许 AI 执行 %s？" % name)
+            label = {"run_command": L.tr("允许 AI 执行这条命令？"), "run_background": L.tr("允许 AI 后台执行？"),
+                     "install_package": L.tr("允许 AI 安装软件包？"), "write_file": L.tr("允许 AI 写入文件？"),
+                     "trash_path": L.tr("允许 AI 把文件移到回收站？"), "kill_process": L.tr("允许结束这个进程？"),
+                     "type_text": L.tr("允许 AI 输入文字？"), "make_dir": L.tr("允许创建目录？"),
+                     "run_sudo": L.tr("允许以管理员权限执行？")}.get(name, L.tr("允许 AI 执行 %s？") % name)
             detail = fmt_args(args)
             if not self.confirm(label, detail):
                 L.audit("ai_denied", "%s %s" % (name, detail), ok=False)

@@ -137,7 +137,7 @@ class Launcher(Gtk.Window):
 
         # 搜索框
         self.entry = Gtk.Entry()
-        self.entry.set_placeholder_text("搜索应用或文件…   （输入即搜，Esc 关闭）")
+        self.entry.set_placeholder_text(L.tr("搜索应用或文件…   （输入即搜，Esc 关闭）"))
         self.entry.connect("changed", self.on_type)
         self.entry.connect("activate", self.on_enter)
         root.pack_start(self.entry, False, False, 0)
@@ -161,7 +161,7 @@ class Launcher(Gtk.Window):
         self.hint = Gtk.Label()
         self.hint.get_style_context().add_class("hint")
         self.hint.set_xalign(0)
-        self.hint.set_text("↑↓←→ 选择 · Enter 打开 · Esc 关闭")
+        self.hint.set_text(L.tr("↑↓←→ 选择 · Enter 打开 · Esc 关闭"))
         root.pack_start(self.hint, False, False, 0)
 
         self.filter("")
@@ -178,7 +178,7 @@ class Launcher(Gtk.Window):
         self.tiles = []
         q = q.strip().lower()
         if file_mode:
-            self.hint.set_text("回车：在文件里搜索「%s」 · Esc 关闭" % q)
+            self.hint.set_text(L.tr("回车：在文件里搜索「%s」 · Esc 关闭") % q)
             self.flow.show_all()
             return
         items = []
@@ -190,7 +190,7 @@ class Launcher(Gtk.Window):
             if len(items) >= 120:
                 break
         if not items and q:
-            fake = {"_name": "在文件里搜索「%s」" % q, "_exec": "", "_file": True, "Icon": "system-search"}
+            fake = {"_name": L.tr("在文件里搜索「%s」") % q, "_exec": "", "_file": True, "_q": q, "Icon": "system-search"}
             items = [fake]
         for a in items:
             self.flow.add(self.tile(a))
@@ -199,9 +199,9 @@ class Launcher(Gtk.Window):
         if first:
             self.flow.select_child(first)
         if q:
-            self.hint.set_text("找到 %d 项 · Enter 打开 · Esc 关闭" % len(items))
+            self.hint.set_text(L.tr("找到 %d 项 · Enter 打开 · Esc 关闭") % len(items))
         else:
-            self.hint.set_text("共 %d 个应用 · 输入文字可搜索应用和文件 · Esc 关闭" % len(items))
+            self.hint.set_text(L.tr("共 %d 个应用 · 输入文字可搜索应用和文件 · Esc 关闭") % len(items))
 
     def tile(self, a):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -219,7 +219,7 @@ class Launcher(Gtk.Window):
         lab.set_justify(Gtk.Justification.CENTER)
         box.pack_start(lab, False, False, 0)
         b = Gtk.FlowBoxChild()
-        b.set_tooltip_text(a["_name"] + ("（%s）" % a["_generic"] if a.get("_generic") else ""))
+        b.set_tooltip_text(a["_name"] + (L.tr("（%s）") % a["_generic"] if a.get("_generic") else ""))
         b.add(box)
         b.app = a
         self.tiles.append(b)
@@ -244,7 +244,7 @@ class Launcher(Gtk.Window):
 
     def pick(self, a):
         if a.get("_file"):
-            q = a["_name"].replace("在文件里搜索「", "").rstrip("」")
+            q = a.get("_q") or a["_name"]
             L.spawn("avery-search --query '%s'" % q.replace("'", ""))
         else:
             self.on_launch(a)
@@ -331,9 +331,9 @@ class ThumbPopup(Gtk.Window):
         self.title.set_max_width_chars(34)
         box.pack_start(self.title, False, False, 0)
         row = Gtk.Box(spacing=6)
-        b1 = Gtk.Button(label="关闭窗口")
+        b1 = Gtk.Button(label=L.tr("关闭窗口"))
         b1.connect("clicked", lambda *a: self.act("close"))
-        b2 = Gtk.Button(label="最小化")
+        b2 = Gtk.Button(label=L.tr("最小化"))
         b2.connect("clicked", lambda *a: self.act("min"))
         row.pack_start(b1, True, True, 0)
         row.pack_start(b2, True, True, 0)
@@ -423,7 +423,7 @@ class Dock(Gtk.Window):
         outer.add(self.box)
 
         # 启动器按钮
-        self.box.pack_start(self.mkbtn("avery-dock", "启动器 / Launcher",
+        self.box.pack_start(self.mkbtn("avery-dock", L.tr("启动器 / Launcher"),
                                        self.toggle_launcher, size=32), False, False, 0)
         self.box.pack_start(self.mkbtn("avery-search", t("search"),
                                        self.open_search, size=27), False, False, 0)
@@ -431,7 +431,7 @@ class Dock(Gtk.Window):
         # 控制中心：紧跟搜索，一块面板管所有开关与工具（Ctrl+Alt+C）
         self.cc_btn = Gtk.Button()
         self.cc_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self.cc_btn.set_tooltip_text("控制中心 · 免打扰/护眼/深色/录屏/截屏/计算器（Ctrl+Alt+C）")
+        self.cc_btn.set_tooltip_text(L.tr("控制中心 · 免打扰/护眼/深色/录屏/截屏/计算器（Ctrl+Alt+C）"))
         try:
             _px = GdkPixbuf.Pixbuf.new_from_file_at_scale(
                 "/usr/share/avery/cc-icons/cc.png", 28, 28, True)
@@ -444,7 +444,7 @@ class Dock(Gtk.Window):
         # 总菜单：只多一个按钮，点开划出二级菜单（消息/输入法/音量/电池/任务中心/截屏/录屏）
         self.qm_btn = Gtk.Button()
         self.qm_btn.set_relief(Gtk.ReliefStyle.NONE)
-        self.qm_btn.set_tooltip_text("快捷菜单 · 消息/输入法/音量/电池/任务中心/截屏/录屏（Ctrl+Alt+Q）")
+        self.qm_btn.set_tooltip_text(L.tr("快捷菜单 · 消息/输入法/音量/电池/任务中心/截屏/录屏（Ctrl+Alt+Q）"))
         try:
             _px2 = GdkPixbuf.Pixbuf.new_from_file_at_scale(
                 "/usr/share/avery/cc-icons/menu.png", 28, 28, True)
@@ -484,7 +484,7 @@ class Dock(Gtk.Window):
             _ws0 = "1/1"
         self.ws_lbl = Gtk.Label(label=_ws0)
         self.ws_lbl.get_style_context().add_class("ws")
-        self.ws_lbl.set_tooltip_text("工作空间：左键下一个 · 右键选择（Ctrl+Alt+←/→）")
+        self.ws_lbl.set_tooltip_text(L.tr("工作空间：左键下一个 · 右键选择（Ctrl+Alt+←/→）"))
         ws_ev = Gtk.EventBox(); ws_ev.set_visible_window(False); ws_ev.add(self.ws_lbl)
         ws_ev.connect("button-press-event", self.ws_event)
         self.box.pack_start(ws_ev, False, False, 0)
@@ -673,11 +673,11 @@ class Dock(Gtk.Window):
         if L.ai_ready():
             ctx.remove_class("idle0")
             self.ai_btn.set_opacity(1.0)
-            self.ai_btn.set_tooltip_text(t("ai_chat") + "（已就绪 · Ctrl+Alt+A）")
+            self.ai_btn.set_tooltip_text(t("ai_chat") + L.tr("（已就绪 · Ctrl+Alt+A）"))
         else:
             ctx.add_class("idle0")
             self.ai_btn.set_opacity(0.45)
-            self.ai_btn.set_tooltip_text("AI 未配置 · 点击填写 API 地址与 Key")
+            self.ai_btn.set_tooltip_text(L.tr("AI 未配置 · 点击填写 API 地址与 Key"))
 
     # ---------------- 系统菜单 ----------------
     def power_menu(self, widget=None, event=None):
@@ -720,12 +720,12 @@ class Dock(Gtk.Window):
             cur, n = L.ws_state()
             m = Gtk.Menu()
             for i in range(n):
-                it = Gtk.MenuItem(label=("● " if i == cur else "   ") + "工作区 %d" % (i + 1))
+                it = Gtk.MenuItem(label=("● " if i == cur else "   ") + L.tr("工作区 %d") % (i + 1))
                 it.connect("activate", lambda _w, k=i: (L.spawn("avery-ws %d" % (k + 1)),
                                                         GLib.timeout_add(500, self.tick)))
                 m.append(it)
             m.append(Gtk.SeparatorMenuItem())
-            it = Gtk.MenuItem(label="工作空间管理（设置）")
+            it = Gtk.MenuItem(label=L.tr("工作空间管理（设置）"))
             it.connect("activate", lambda *a: L.spawn("avery-settings --page desktop"))
             m.append(it)
             m.show_all()
@@ -744,19 +744,22 @@ class Dock(Gtk.Window):
     # ---------------- 状态 ----------------
     def refresh_static(self):
         kind, dev = L.net_state()
-        txt = {"wifi": "Wi-Fi", "wired": "有线", "none": "离线"}[kind]
+        txt = {"wifi": "Wi-Fi", "wired": L.tr("有线"), "none": L.tr("离线")}[kind]
         bat = L.battery()
         if bat is not None:
             txt += "  %d%%" % bat
         self.net_lbl.set_text(txt)
-        self.net_lbl.set_tooltip_text("网络：%s %s" % (txt, dev))
+        self.net_lbl.set_tooltip_text(L.tr("网络：%s %s") % (txt, dev))
         now = time.localtime()
         self.clock.set_text(time.strftime("%H:%M", now))
-        wd = "一二三四五六日"[now.tm_wday]
         if L.ui_lang() == "zh":
+            wd = "一二三四五六日"[now.tm_wday]
             self.date.set_text("%d年%d月%d日 周%s" % (now.tm_year, now.tm_mon, now.tm_mday, wd))
         else:
-            self.date.set_text(time.strftime("%b %d, %a", now))
+            _mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][now.tm_mon - 1]
+            _wd = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][now.tm_wday]
+            self.date.set_text("%s %02d, %s" % (_mon, now.tm_mday, _wd))
 
     def tick(self):
         self.refresh_static()
@@ -775,6 +778,8 @@ class Dock(Gtk.Window):
             if len(p) >= 4:
                 title = p[3]
                 if title in ("Avery Dock",) or "avery-dock" in title.lower():
+                    continue
+                if title in ("Avery 启动器", "Avery Launcher") or "avery launcher" in title.lower():
                     continue
                 # xfdesktop 的"桌面"窗口不是真窗口，别放进任务区
                 if title.strip() in ("桌面", "Desktop", "xfdesktop"):
@@ -825,7 +830,7 @@ class Dock(Gtk.Window):
                 mb = Gtk.Button(label="+%d" % extra)
                 mb.set_relief(Gtk.ReliefStyle.NONE)
                 mb.get_style_context().add_class("winbtn")
-                mb.set_tooltip_text("还有 %d 个窗口 · 点开看全部（可滑动）" % extra)
+                mb.set_tooltip_text(L.tr("还有 %d 个窗口 · 点开看全部（可滑动）") % extra)
                 mb.connect("clicked", self.show_more)
                 mb.show()
                 self.winbox.pack_start(mb, False, False, 0)
@@ -833,7 +838,7 @@ class Dock(Gtk.Window):
                 changed = True
             else:
                 mb.set_label("+%d" % extra)
-                mb.set_tooltip_text("还有 %d 个窗口 · 点开看全部（可滑动）" % extra)
+                mb.set_tooltip_text(L.tr("还有 %d 个窗口 · 点开看全部（可滑动）") % extra)
         elif mb is not None:
             mb.destroy()
             self.more_btn = None
@@ -951,7 +956,7 @@ class Dock(Gtk.Window):
             btn._icon_done = bool(self.win_class(wid))
         else:
             cls = self.win_class(wid)
-            btn.set_label((cls[:2] if cls else "窗"))
+            btn.set_label((cls[:2] if cls else L.tr("窗")))
             btn._icon_done = False
 
     def pin_window(self, wid):
@@ -1000,10 +1005,10 @@ class Dock(Gtk.Window):
         outer.get_style_context().add_class("moremenu")
         pop.add(outer)
         hrow = Gtk.Box(spacing=6)
-        head = Gtk.Label(label="全部窗口（%d）" % len(self.win_rows))
+        head = Gtk.Label(label=L.tr("全部窗口（%d）") % len(self.win_rows))
         head.set_xalign(0)
         hrow.pack_start(head, True, True, 0)
-        bx = Gtk.Button(label="✕ 收起")
+        bx = Gtk.Button(label=L.tr("✕ 收起"))
         bx.connect("clicked", lambda *a: (self._close_more()))
         hrow.pack_start(bx, False, False, 0)
         outer.pack_start(hrow, False, False, 0)
@@ -1019,9 +1024,9 @@ class Dock(Gtk.Window):
             lb.set_xalign(0)
             lb.set_ellipsize(Pango.EllipsizeMode.END)
             r.pack_start(lb, True, True, 0)
-            b1 = Gtk.Button(label="切换")
+            b1 = Gtk.Button(label=L.tr("切换"))
             b1.connect("clicked", lambda _w, i=wid, p=pop: (sh("wmctrl -i -a " + i), p.destroy()))
-            b2 = Gtk.Button(label="关闭")
+            b2 = Gtk.Button(label=L.tr("关闭"))
             b2.connect("clicked", lambda _w, i=wid, p=pop: (sh("wmctrl -i -c " + i),
                                                            p.destroy(),
                                                            GLib.timeout_add(300, self.refresh_windows)))
@@ -1144,14 +1149,14 @@ class Dock(Gtk.Window):
             items = []
             # 菜单项既能是命令串，也能直接给函数：最小化/还原必须走同一套逻辑
             if hidden:
-                items.append(("还原窗口", lambda: self.restore_min(wid)))
+                items.append((L.tr("还原窗口"), lambda: self.restore_min(wid)))
             else:
-                items.append(("最小化到胶囊", lambda: self.minimize(wid)))
-            items.append(("激活到当前工作区", "wmctrl -i -a " + wid))
+                items.append((L.tr("最小化到胶囊"), lambda: self.minimize(wid)))
+            items.append((L.tr("激活到当前工作区"), "wmctrl -i -a " + wid))
             # 只关窗口；要真杀进程请去任务管理器（那里能看清进程树再决定）
-            items.append(("关闭窗口", lambda i=wid: (self.close_window(i),
+            items.append((L.tr("关闭窗口"), lambda i=wid: (self.close_window(i),
                                                    GLib.timeout_add(450, self.refresh_windows))))
-            items.append(("彻底结束进程（打开任务管理器）", "avery-taskmgr"))
+            items.append((L.tr("彻底结束进程（打开任务管理器）"), "avery-taskmgr"))
             for label, cmd in items:
                 it = Gtk.MenuItem(label=label)
                 it.connect("activate", lambda _w, c=cmd: (
@@ -1159,7 +1164,7 @@ class Dock(Gtk.Window):
                     GLib.timeout_add(400, self.refresh_windows)))
                 m.append(it)
             m.append(Gtk.SeparatorMenuItem())
-            it = Gtk.MenuItem(label="固定到胶囊（右键可取消）")
+            it = Gtk.MenuItem(label=L.tr("固定到胶囊（右键可取消）"))
             it.connect("activate", lambda _w: self.pin_window(wid))
             m.append(Gtk.SeparatorMenuItem())
             m.append(it)

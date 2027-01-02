@@ -326,3 +326,43 @@ with open(os.path.join(_cdir, 'probe.json')) as _f:
     assert json.load(_f) == {'who': 'b'}, 'save_json 原子替换失败'
 assert not [n for n in os.listdir(_cdir) if n.endswith('.tmp')], 'save_json 残留 tmp 文件'
 print("   v115: 配置写入竞态修复 OK")
+
+# ---- v116：首次开机语言选择（中/英）+ 全组件 i18n + ui_lang 缓存 ino 回归锁 ----
+import averylib as _L3
+_cdir3 = tempfile.mkdtemp(prefix='avery-i18n-')
+_L3.CFG_DIR = _cdir3
+_L3._lang_cache.update(key=None, lang='zh')
+# 首次开机未选语言：默认中文、lang_chosen=False（OOBE 据此出语言选择页）
+assert _L3.ui_lang() == 'zh' and not _L3.lang_chosen(), '未选语言时应默认中文且 lang_chosen=False'
+_oobe = R('opt/avery/avery-oobe.py')
+assert 'lang_chosen' in _oobe and 'def show_picker' in _oobe, 'OOBE 缺首次开机语言选择页'
+assert len(_L3.ZH2EN) >= 1000, 'ZH2EN 词典规模异常（应 >=1000 条）'
+# 中文原样 / 英文查表 / 模板填充
+assert _L3.tr('有线') == '有线'
+_L3.set_ui_lang('en')
+assert _L3.ui_lang() == 'en' and _L3.lang_chosen()
+assert _L3.tr('有线') == 'Wired' and _L3.tr('网络：%s %s') == 'Network: %s %s'
+# 整串合并长文案命中（Python 隐式拼接陷阱回归锁：碎片键查不到整串）
+_warn = '将把系统镜像写入你选择的磁盘。\n⚠️ 该磁盘上的**所有数据会被清空**，且不可恢复。\n如果是双系统机器，请确认选中的是空盘或你有备份的盘。'
+assert _L3.tr(_warn).startswith('The system image'), '安装警告整串未入词典（隐式拼接陷阱）'
+# 快速连续切换：en/zh 的 ui.json 字节数相同，同一 mtime 刻度内 (mtime,size) 键碰撞 → 必须带 ino
+_L3.set_ui_lang('zh')
+assert _L3.ui_lang() == 'zh', 'ui_lang 缓存键缺 st_ino（快速切换语言返回旧值）'
+_L3.set_ui_lang('en'); _L3.set_ui_lang('zh'); _L3.set_ui_lang('en')
+assert _L3.ui_lang() == 'en', '三连切换后语言状态错误'
+assert 'st_ino' in _lib, 'ui_lang 缓存键必须含 st_ino'
+# 设置语言页与 OOBE 同一套配置
+assert 'def page_lang' in _st and 'set_ui_lang' in _st, '设置缺语言页'
+# 逻辑耦合保护：dock 假搜索项用 _q 取原始查询词（不得解析翻译后的显示名）
+_dock = R('opt/avery/avery-dock.py')
+assert '"_q": q' in _dock and 'a.get("_q")' in _dock, 'dock 搜索词取法耦合翻译后显示名'
+# computer 单实例检测双语标题
+_comp = R('opt/avery/avery-computer.py')
+assert "grep -m1 -e '此电脑' -e 'This PC'" in _comp, 'computer 单实例检测只认中文标题'
+# quickmenu 动作 key 保持中文（逻辑判断），渲染时才翻译
+_qm = R('opt/avery/avery-quickmenu.py')
+assert 'if txt == "录屏"' in _qm and 'Gtk.Button(label=L.tr(txt))' in _qm, 'quickmenu 动作 key 被翻译破坏逻辑'
+# AI 英文系统提示词覆盖
+_ai = R('opt/avery/avery-ai.py')
+assert 'Always reply in English' in _ai, 'AI 缺英文回复指令'
+print("   v116: 首启语言选择/全组件 i18n/缓存 ino 回归锁 OK")

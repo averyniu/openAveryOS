@@ -13,14 +13,14 @@
 - **发布页（推荐）**：[Releases · averyniu/openAveryOS](https://github.com/averyniu/openAveryOS/releases/latest) —— 下载最新版源码包与增量补丁
 - **最新源码 ZIP**：[main 分支源码](https://github.com/averyniu/openAveryOS/archive/refs/heads/main.zip)
 - **已安装 7.x 的系统在线升级**：在发布页下载对应版本的 `.avgpatch` 补丁后执行
-  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.3.2-v113.avgpatch`；
+  `sudo avery-patch apply 补丁文件名.avgpatch`（当前最新示例：`openAveryOS-7.3.5-v116.avgpatch`；
   自动备份，可用 `sudo avery-patch rollback last` 回滚）
 - **云端运行包**：[cloud/（Dockerfile + 一键脚本 + 自动化冒烟）](cloud/README.md)，
   `bash cloud/run-cloud.sh` 即可在任意装了 Docker 的云端/CI 机器上把整套系统跑起来并出截图报告
-- **整机镜像（x86_64）**：[Release v7.3.4 资产区](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.4) 提供
-  `openAveryOS-7.3.4-x86_64.iso`（Live 体验/安装盘，BIOS+UEFI）与
-  `openAveryOS-7.3.4-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
-  已在 QEMU 实机开机验证（自动登录进桌面）；自建见 `scripts/build-full-images.sh` 与 `docs/BUILD.md`
+- **整机镜像（x86_64）**：[Release v7.3.5 资产区](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.5) 提供
+  `openAveryOS-7.3.5-x86_64.iso`（Live 体验/安装盘，BIOS+UEFI）与
+  `openAveryOS-7.3.5-x86_64.qcow2`（20 GiB 安装盘，QEMU/云平台直用），
+  已在 QEMU 实机开机验证（首次开机语言选择 → 自动登录进桌面）；自建见 `scripts/build-full-images.sh` 与 `docs/BUILD.md`
 
 > 本项目以 **GPL-3.0** 发布。任何衍生作品（修改、再分发、打包进自己的发行版）
 > **必须以相同协议开源**，并保留作者署名与许可证全文。
@@ -45,6 +45,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 ## 核心特性
 
+- **首次开机语言选择（7.3.5 新增）**：第一次开机先选 **简体中文 / English**，整个桌面
+  （胶囊任务栏、启动器、设置中心、AI 助手、工具箱、此电脑、白板、安装器等）即时切换语言，
+  系统区域（locale）随之切换；之后可在「设置 → 系统 → 语言」随时改。面向海外用户，开箱即用。
 - **Avery AI 深度集成**：不是网页套壳。能读写文件、执行命令、模拟鼠标键盘点击界面，
   可接豆包（火山方舟）/通义千问/DeepSeek/Kimi/智谱，也可接 **本地大模型**（Ollama、LM Studio、vLLM），
   不联网、不付费、断网可用。
@@ -81,7 +84,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 ## 版本与标签
 
-- 当前版本 `openAveryOS 7`（`VERSION_ID=7`，代号 Aurora，以 `/etc/os-release` 为准）
+- 当前版本 `openAveryOS 7.3.5`（`VERSION_ID=7.3.5`，代号 Aurora，以 `/etc/os-release` 为准）
 - 首次公开发布打 tag `v7.0.0`，仓库保留自第一行代码起的完整提交历史，作为原创时间证据
 - 版本号规则 `主版本.次版本.修订号`，桌面大改版递增主版本
 

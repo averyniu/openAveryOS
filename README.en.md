@@ -1,6 +1,6 @@
 # openAveryOS
 
-**An open-source desktop operating system built for Chinese users — an Ubuntu 24.04 LTS base with a self-developed desktop layer, a deeply integrated local AI assistant, compatibility layers and an incremental patch system.**
+**An open-source desktop operating system for Chinese and international users — an Ubuntu 24.04 LTS base with a self-developed desktop layer, a deeply integrated local AI assistant, compatibility layers and an incremental patch system. Pick 简体中文 or English on first boot.**
 
 [简体中文](README.md) | **English**
 
@@ -29,6 +29,7 @@ Every source file in the self-developed layer carries an SPDX header (`GPL-3.0-o
 
 ## Highlights
 
+- **First-boot language choice (new in 7.3.5)** — pick **简体中文 / English** on first boot; the entire desktop (capsule dock, launcher, settings, AI assistant, toolbox, This PC, whiteboard, installer…) switches instantly, and the system locale follows. Change it anytime in Settings → System → Language.
 - **Avery AI, deeply integrated** — not a web wrapper. It can read/write files, run commands and operate the UI; connects to Doubao / Qwen / DeepSeek / Kimi / Zhipu, or **local models** (Ollama, LM Studio, vLLM) for offline use.
 - **App Forge** — say "I need a class-seating chart tool" and get a runnable mini-app with a generated icon, inside the permission system.
 - **Permission center** — first access to camera / mic / location / files / network / screen recording prompts for consent; revocable in Settings → Privacy.
@@ -40,10 +41,10 @@ Every source file in the self-developed layer carries an SPDX header (`GPL-3.0-o
 ## Download & try
 
 - **Releases (recommended)**: [github.com/averyniu/openAveryOS/releases](https://github.com/averyniu/openAveryOS/releases/latest)
-- **Full x86_64 images** in [Release v7.3.4](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.4):
-  - `openAveryOS-7.3.4-x86_64.iso` — live / install media (BIOS + UEFI)
-  - `openAveryOS-7.3.4-x86_64.qcow2` — 20 GiB installed disk, ready for QEMU / cloud platforms
-  - Both **verified by real QEMU boots** (auto-login into a full desktop).
+- **Full x86_64 images** in [Release v7.3.5](https://github.com/averyniu/openAveryOS/releases/tag/v7.3.5):
+  - `openAveryOS-7.3.5-x86_64.iso` — live / install media (BIOS + UEFI)
+  - `openAveryOS-7.3.5-x86_64.qcow2` — 20 GiB installed disk, ready for QEMU / cloud platforms
+  - Both **verified by real QEMU boots** (first-boot language picker → auto-login into a full desktop).
 - **VM recommendation**: 2 CPU cores · 3 GB RAM · 30 GB disk (VirtualBox / VMware / QEMU).
 - **Run in the cloud without KVM or a display**: `bash cloud/run-cloud.sh` (Docker + Xvfb, same desktop entry point, automated 18-check smoke test with screenshots). See [cloud/README.md](cloud/README.md).
 
