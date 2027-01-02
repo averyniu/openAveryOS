@@ -365,4 +365,7 @@ assert 'if txt == "录屏"' in _qm and 'Gtk.Button(label=L.tr(txt))' in _qm, 'qu
 # AI 英文系统提示词覆盖
 _ai = R('opt/avery/avery-ai.py')
 assert 'Always reply in English' in _ai, 'AI 缺英文回复指令'
+# home 属主回归锁：root:root 的 /home/avery 会让 lightdm 写 .Xauthority 被拒、会话秒退回落 greeter
+_fb = R('usr/local/bin/avery-firstboot')
+assert 'chown avery:avery "$AHOME" "$AHOME/.config"' in _fb, 'firstboot 缺 home 顶层属主无条件修复'
 print("   v116: 首启语言选择/全组件 i18n/缓存 ino 回归锁 OK")

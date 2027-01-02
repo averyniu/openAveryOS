@@ -24,11 +24,15 @@ if [ ! -f /etc/sudoers.d/50-avery ] || ! cmp -s "$TMP_SUDO" /etc/sudoers.d/50-av
 fi
 rm -f "$TMP_SUDO"
 # 2) 首次开机：清空 avery 密码（默认不设密码；用户可在「设置 → 账户」里自己设，设了就要求输入）
+# 不写死 /home/avery（v106 修）：用户主目录被改过时会建错地方
+AHOME=$(getent passwd avery | cut -d: -f6)
+[ -n "$AHOME" ] && [ -d "$AHOME" ] || AHOME=/home/avery
+# 属主修复（v116 实测真 Bug）：复用 rootfs 重建镜像时 /home/avery 与 .config 可能残留
+# root:root 755 → lightdm 以 avery 写 .Xauthority 被拒 → 会话秒退回落 greeter（自动登录失效）。
+# 每次开机无条件修顶层属主（不 -R 全 home，避免每次开机扫用户文件）；.cache/.local 下面 -R。
+chown avery:avery "$AHOME" "$AHOME/.config" 2>/dev/null || true
 if [ ! -f "$STAMP" ]; then
     passwd -d avery >/dev/null 2>&1 || true
-    # 不写死 /home/avery（v106 修）：用户主目录被改过时会建错地方
-    AHOME=$(getent passwd avery | cut -d: -f6)
-    [ -n "$AHOME" ] && [ -d "$AHOME" ] || AHOME=/home/avery
     mkdir -p "$AHOME/.cache/sessions" "$AHOME/.local/share/avery" 2>/dev/null || true
     chown -R avery:avery "$AHOME/.cache" "$AHOME/.local" 2>/dev/null || true
     date > "$STAMP"

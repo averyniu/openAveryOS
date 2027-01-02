@@ -5,7 +5,8 @@
 - **首启语言页（OOBE 改造）**：`avery-oobe` 在 `ui.json` 无语言记录时，先出**双语同屏**的语言选择页（中英文案同时显示，不需要用户先懂其中一种），选定后写入 `ui.json` 并经 `avery-root set-locale` 白名单切换系统 locale，再进入原有设置向导。已选过语言的系统不受影响，直接进桌面。
 - **自研层全组件 i18n（12 个）**：设置中心、胶囊任务栏、启动器、快捷菜单、控制中心、安装器、白板、此电脑、文件整理、Avery AI、工具箱、OOBE 的全部界面文案经 `L.tr()` 包装。中文为源语言，英文环境查 `ZH2EN` 词典（1023 条），未收录原样返回，不会出现空白文案。
 - **AI 助手英文回复**：英文环境下系统提示词追加英文回复指令（覆盖默认中文总结规则），工具输出由 AI 用英文转述；文件整理 AI 在英文环境生成英文目录名。
-- **修复冒烟实测发现的真实 Bug（ui_lang 缓存键碰撞）**：en/zh 的 `ui.json` 字节数相同，连续两次写入可能落在同一 mtime 刻度（文件系统时间戳粒度有限），`(mtime_ns, size)` 缓存键碰撞导致快速切换语言后返回旧值。缓存键加入 `st_ino`（`save_json` 走 tmp+replace，ino 必变），smoke2b v116 三连快速切换实测回归锁。
+- **修复真实 Bug（QEMU 实测发现，home 属主）**：复用 rootfs 重建镜像时 `/home/avery` 与 `.config` 残留 `root:root 755`，lightdm 以 avery 身份写 `.Xauthority` 被拒 → 会话 2.4 秒退出回落 greeter，自动登录失效。`avery-firstboot` 现每次开机无条件修复 home 顶层属主（不 -R 全 home，避免扫用户文件），构建脚本同步 chown；smoke2b v116 回归锁。
+- **修复真实 Bug（ui_lang 缓存键碰撞）**：en/zh 的 `ui.json` 字节数相同，连续两次写入可能落在同一 mtime 刻度（文件系统时间戳粒度有限），`(mtime_ns, size)` 缓存键碰撞导致快速切换语言后返回旧值。缓存键加入 `st_ino`（`save_json` 走 tmp+replace，ino 必变），smoke2b v116 三连快速切换实测回归锁。
 - **逻辑耦合保护（翻译不得破坏行为）**：dock 启动器搜索词改 `_q` 字段取原始查询（不再解析翻译后的显示名）；此电脑单实例检测 grep 双语标题；快捷菜单动作 key 保持中文、渲染时才翻译；录屏/截图文件名与个人目录名保持原样（命令行校验耦合）。
 - **英文日期不依赖进程 locale**：dock 英文日期用显式英文月/周数组，zh locale 下不会冒出中文月份。
 - **版本标识**：os-release / lsb-release / issue / motd 升至 7.3.5（Aurora）；构建脚本默认版本 7.3.5。
