@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 """Avery 输入法设置 —— 候选词数量、简繁、云拼音、模糊音、词库导入（本地词库）"""
-import os, subprocess, shutil, sys
+import os, subprocess, shutil, sys, time
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
@@ -116,9 +116,17 @@ def append_dict(path):
     if rows:
         with open(USER_DICT, "a", encoding="utf-8") as out:
             out.writelines(rows)
-    r = sh("fcitx5-remote -r >/dev/null 2>&1")
-    if r.returncode != 0:
-        raise RuntimeError("词已写入，但 fcitx5 重载失败")
+    # fcitx5 可能仍在启动（首启向导与输入法拉起是并行的，TCG 慢机更明显）：先重试几次。
+    # 仍失败也不判失败：词已落盘，fcitx5 下次启动会读 user.dict；自定义会话未必有
+    # DBUS_SESSION_BUS_ADDRESS，fcitx5-remote 连不上总线属环境限制（7.3.5 QEMU 实测）。
+    r = None
+    for _ in range(5):
+        r = sh("fcitx5-remote -r >/dev/null 2>&1")
+        if r.returncode == 0:
+            break
+        time.sleep(1.5)
+    if r is None or r.returncode != 0:
+        print("提示：词已写入，fcitx5 即时重载未成功（下次启动自动生效）", file=sys.stderr)
     return len(rows)
 
 
