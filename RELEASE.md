@@ -16,6 +16,7 @@
 - **回归锁**：`smoke2b.py` 新增 v116 断言（首启状态 / 词典规模 / 整串合并词条命中 / 缓存 ino / 各组件耦合保护）。
 - 自检全过：verify.sh 8 步 + audit.sh 7 项全绿（含 GUI 冒烟：白板/快捷菜单/兼容面板在新 i18n 代码下构建正常）。
 - **下载**：见 [Releases](https://github.com/averyniu/openAveryOS/releases/latest)（源码包、`openAveryOS-7.3.5-v116.avgpatch`、x86_64 整机镜像 ISO/qcow2）。
+- **整机镜像产物与校验和**（含全部 v116 修复的最终构建）：`openAveryOS-7.3.5-x86_64.qcow2` 1,383,596,032 字节，sha256 `7bf2d7cac5ba85c8bf05045a396c3fc87521529065a184dc5c5af6fbd7bd27d8`；`openAveryOS-7.3.5-x86_64.iso` 1,386,383,360 字节，sha256 `e020f3e4522457ae866caf9911498714361c37e3fcca7941939c32ce20930c28`；`openAveryOS-7.3.5-v116.avgpatch` 168,448 字节，sha256 `b0371a8c6a1d8a7edff0b90c53d3f454e3ab6a17b4a0f28ed0b5524b2b5d20be`。
 
 ## 7.3.4 深度审查修复（v115，2027-01-01）
 

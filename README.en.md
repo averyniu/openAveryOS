@@ -10,9 +10,13 @@
 
 Author: **Niu Zonghan (Avery)** · License: **GPL-3.0-or-later** (dual-licensed with a commercial option, see below)
 
-![openAveryOS desktop — actual QEMU boot](docs/img/desktop-qcow2.png)
+![openAveryOS first-boot language picker — actual QEMU boot](docs/img/oobe-language.png)
 
-*The desktop above is an actual QEMU boot capture of v7.3.4, not a mockup.*
+*First boot asks you to pick 简体中文 or English; the whole desktop switches instantly. Actual QEMU boot capture of v7.3.5, not a mockup.*
+
+![openAveryOS English desktop — actual QEMU boot](docs/img/desktop-qcow2.png)
+
+*The English desktop after choosing English on first boot — actual QEMU boot capture of v7.3.5, not a mockup.*
 
 ---
 
